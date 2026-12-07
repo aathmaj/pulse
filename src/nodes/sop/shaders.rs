@@ -158,3 +158,70 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(col, 1.0);
 }
 "#;
+
+pub const SHADER_PBR_3D: &str = r#"
+struct Render3DUniforms {
+    mvp: mat4x4<f32>,
+    model: mat4x4<f32>,
+    cam_pos: vec4<f32>,
+    light_dir: vec4<f32>,
+    light_col: vec4<f32>,
+    base_color: vec4<f32>,
+    pbr_params: vec4<f32>, // x=metallic, y=roughness, z=ambient, w=exposure
+    emissive: vec4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> u: Render3DUniforms;
+
+struct VIn {
+    @location(0) pos: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+};
+
+struct VOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) world_pos: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_main(in: VIn) -> VOut {
+    var out: VOut;
+    let wp = (u.model * vec4<f32>(in.pos, 1.0)).xyz;
+    out.clip_pos = u.mvp * vec4<f32>(in.pos, 1.0);
+    out.world_pos = wp;
+    out.normal = normalize((u.model * vec4<f32>(in.normal, 0.0)).xyz);
+    out.uv = in.uv;
+    return out;
+}
+
+@fragment
+fn fs_main(in: VOut) -> @location(0) vec4<f32> {
+    let n = normalize(in.normal);
+    let v = normalize(u.cam_pos.xyz - in.world_pos);
+    let l = normalize(u.light_dir.xyz);
+    let h = normalize(v + l);
+
+    let albedo = u.base_color.rgb;
+    let metallic = clamp(u.pbr_params.x, 0.0, 1.0);
+    let roughness = clamp(u.pbr_params.y, 0.05, 1.0);
+    let ambient = u.pbr_params.z;
+    let exposure = max(u.pbr_params.w, 0.1);
+
+    let ndotl = max(dot(n, l), 0.0);
+    let ndoth = max(dot(n, h), 0.0);
+    let ndotv = max(dot(n, v), 0.001);
+
+    let f0 = mix(vec3<f32>(0.04), albedo, metallic);
+    let fresnel = f0 + (1.0 - f0) * pow(1.0 - max(dot(h, v), 0.0), 5.0);
+    let shininess = mix(128.0, 4.0, roughness * roughness);
+    let spec = fresnel * pow(ndoth, shininess) * (1.0 / (roughness + 0.25));
+
+    let diff = albedo * (1.0 - metallic) * ndotl;
+    let rim = pow(1.0 - ndotv, 3.0) * 0.18 * vec3<f32>(0.3, 0.6, 1.0);
+    let lit = (ambient * albedo + (diff + spec) * u.light_col.rgb * u.light_col.w + u.emissive.rgb + rim) * exposure;
+    return vec4<f32>(lit, u.base_color.a);
+}
+"#;

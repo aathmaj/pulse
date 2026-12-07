@@ -134,6 +134,66 @@ pub fn evaluate_dat_node(
                 }
             }
         }
+        NodeKind::ExecuteDat { script, on_beat: _ } => {
+            let mut scope = rhai::Scope::new();
+            scope.push("time", time as f64);
+            scope.push(
+                "in_val",
+                chop_in.map(|c| c.first_value() as f64).unwrap_or(0.0),
+            );
+            match rt.engine.eval_with_scope::<rhai::Dynamic>(&mut scope, script) {
+                Ok(res) => {
+                    rt.errors.remove(&node_id);
+                    let mut chop_out = ChopData::default();
+                    let text = if let Ok(f) = res.as_float() {
+                        chop_out.channels.push(("exec".into(), f as f32));
+                        format!("{f:.4}")
+                    } else {
+                        res.to_string()
+                    };
+                    DatData {
+                        text,
+                        table: vec![],
+                        chop_out,
+                    }
+                }
+                Err(e) => {
+                    rt.errors.insert(node_id, format!("Execute error: {e}"));
+                    DatData {
+                        text: format!("Error: {e}"),
+                        ..Default::default()
+                    }
+                }
+            }
+        }
+        NodeKind::EvaluateDat { expression } => {
+            let src = dat_in.map(|d| d.text.as_str()).unwrap_or("");
+            let mut scope = rhai::Scope::new();
+            scope.push("time", time as f64);
+            scope.push("text", src.to_string());
+            let expr = if expression.trim().is_empty() {
+                "text"
+            } else {
+                expression.as_str()
+            };
+            match rt.engine.eval_with_scope::<rhai::Dynamic>(&mut scope, expr) {
+                Ok(res) => {
+                    rt.errors.remove(&node_id);
+                    DatData {
+                        text: res.to_string(),
+                        table: vec![],
+                        chop_out: ChopData::default(),
+                    }
+                }
+                Err(e) => {
+                    rt.errors.insert(node_id, format!("Eval error: {e}"));
+                    DatData {
+                        text: format!("Error: {e}"),
+                        ..Default::default()
+                    }
+                }
+            }
+        }
         _ => DatData::default(),
     }
 }

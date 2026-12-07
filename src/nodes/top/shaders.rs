@@ -207,3 +207,90 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(out_rgb, max(curr.a, prev.a * decay));
 }
 "#;
+
+pub const SHADER_CONSTANT: &str = r#"
+@fragment
+fn fs_main(@location(0) _uv: vec2<f32>) -> @location(0) vec4<f32> {
+    return u.p0;
+}
+"#;
+
+pub const SHADER_CIRCLE: &str = r#"
+@fragment
+fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    let p = vec2<f32>((uv.x - u.p0.x) * aspect, uv.y - u.p0.y);
+    let d = length(p) - u.p0.z;
+    let soft = max(u.p0.w, 0.001);
+    let mask = 1.0 - smoothstep(-soft, soft, d);
+    return mix(u.p2, u.p1, mask);
+}
+"#;
+
+pub const SHADER_HSV: &str = r#"
+fn rgb2hsv(c: vec3<f32>) -> vec3<f32> {
+    let K = vec4<f32>(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+    let p = mix(vec4<f32>(c.bg, K.wz), vec4<f32>(c.gb, K.xy), step(c.b, c.g));
+    let q = mix(vec4<f32>(p.xyw, c.r), vec4<f32>(c.r, p.yzx), step(p.x, c.r));
+    let d = q.x - min(q.w, q.y);
+    let e = 1.0e-10;
+    return vec3<f32>(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
+}
+
+fn hsv2rgb(c: vec3<f32>) -> vec3<f32> {
+    let K = vec4<f32>(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+    let p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+    return c.z * mix(K.xxx, clamp(p - K.xxx, vec3<f32>(0.0), vec3<f32>(1.0)), c.y);
+}
+
+@fragment
+fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let c = textureSample(tex0, samp, uv);
+    var hsv = rgb2hsv(max(c.rgb, vec3<f32>(0.0)));
+    hsv.x = fract(hsv.x + u.p0.x);
+    hsv.y = clamp(hsv.y * u.p0.y, 0.0, 2.0);
+    hsv.z = max(hsv.z * u.p0.z, 0.0);
+    return vec4<f32>(hsv2rgb(hsv), c.a);
+}
+"#;
+
+pub const SHADER_CHROMA_KEY: &str = r#"
+@fragment
+fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let c = textureSample(tex0, samp, uv);
+    let dist = distance(c.rgb, u.p0.xyz);
+    let tol = u.p0.w;
+    let soft = max(u.p1.x, 0.001);
+    let alpha = smoothstep(tol, tol + soft, dist);
+    return vec4<f32>(c.rgb * alpha, c.a * alpha);
+}
+"#;
+
+pub const SHADER_LOOKUP: &str = r#"
+@fragment
+fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let src = textureSample(tex0, samp, uv);
+    let luma = clamp(dot(src.rgb, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+    let lut = textureSample(tex1, samp, vec2<f32>(luma, 0.5));
+    return mix(src, vec4<f32>(lut.rgb, src.a), clamp(u.p0.x, 0.0, 1.0));
+}
+"#;
+
+pub const SHADER_MIRROR: &str = r#"
+@fragment
+fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let segs = max(u.p0.x, 1.0);
+    let angle_off = radians(u.p0.y);
+    let zoom = max(u.p0.z, 0.01);
+    let p = (uv - 0.5) / zoom;
+    let r = length(p);
+    var a = atan2(p.y, p.x) + angle_off;
+    let sector = 6.2831853 / segs;
+    a = ((a % sector) + sector) % sector;
+    if (a > sector * 0.5) {
+        a = sector - a;
+    }
+    let muv = vec2<f32>(cos(a), sin(a)) * r + 0.5;
+    return textureSample(tex0, samp, muv);
+}
+"#;

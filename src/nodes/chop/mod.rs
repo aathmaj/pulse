@@ -2,7 +2,7 @@ pub mod audio;
 pub mod midi_osc;
 
 use crate::nodes::{LfoWaveform, MathOp, NodeKind};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::f32::consts::TAU;
 
 #[derive(Debug, Clone, Default)]
@@ -16,11 +16,42 @@ impl ChopData {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdsrStage {
+    Idle,
+    Attack,
+    Decay,
+    Sustain,
+    Release,
+}
+
+#[derive(Debug, Clone)]
+pub struct TriggerState {
+    pub stage: AdsrStage,
+    pub level: f32,
+    pub prev_high: bool,
+}
+
+impl Default for TriggerState {
+    fn default() -> Self {
+        Self {
+            stage: AdsrStage::Idle,
+            level: 0.0,
+            prev_high: false,
+        }
+    }
+}
+
 pub struct ChopRuntime {
     pub audio: audio::AudioEngine,
     pub midi: midi_osc::MidiEngine,
     pub osc_engines: HashMap<u16, midi_osc::OscEngine>,
     pub lag_state: HashMap<u64, Vec<f32>>,
+    pub trigger_state: HashMap<u64, TriggerState>,
+    pub speed_state: HashMap<u64, f32>,
+    pub trails: HashMap<u64, VecDeque<f32>>,
+    pub mouse_state: [f32; 4], // nx, ny, lmb, rmb
+    pub frame_count: u64,
 }
 
 impl ChopRuntime {
@@ -30,6 +61,11 @@ impl ChopRuntime {
             midi: midi_osc::MidiEngine::new(),
             osc_engines: HashMap::new(),
             lag_state: HashMap::new(),
+            trigger_state: HashMap::new(),
+            speed_state: HashMap::new(),
+            trails: HashMap::new(),
+            mouse_state: [0.5, 0.5, 0.0, 0.0],
+            frame_count: 0,
         }
     }
 
@@ -49,6 +85,7 @@ pub fn evaluate_chop_node(
     time: f32,
     dt: f32,
     input: Option<&ChopData>,
+    input2: Option<&ChopData>,
     resolved_params: &HashMap<String, f32>,
 ) -> ChopData {
     if bypass {
@@ -60,6 +97,13 @@ pub fn evaluate_chop_node(
     };
 
     match kind {
+        NodeKind::ConstantChop { channels } => ChopData {
+            channels: channels
+                .iter()
+                .enumerate()
+                .map(|(i, (n, v))| (n.clone(), get_p(&format!("c{i}"), *v)))
+                .collect(),
+        },
         NodeKind::AudioIn {
             gain,
             beat_threshold,
@@ -159,6 +203,115 @@ pub fn evaluate_chop_node(
                     (name, next)
                 })
                 .collect();
+            ChopData { channels }
+        }
+        NodeKind::TriggerChop {
+            threshold,
+            attack,
+            decay,
+            sustain,
+            release,
+            manual_trigger,
+        } => {
+            let in_val = input.map(|c| c.first_value()).unwrap_or(0.0);
+            let high = *manual_trigger || in_val >= get_p("threshold", *threshold);
+            let st = rt.trigger_state.entry(node_id).or_default();
+            if high && !st.prev_high {
+                st.stage = AdsrStage::Attack;
+            } else if !high && st.prev_high {
+                st.stage = AdsrStage::Release;
+            }
+            st.prev_high = high;
+
+            let atk = get_p("attack", *attack).max(0.005);
+            let dec = get_p("decay", *decay).max(0.005);
+            let sus = get_p("sustain", *sustain).clamp(0.0, 1.0);
+            let rel = get_p("release", *release).max(0.005);
+
+            match st.stage {
+                AdsrStage::Idle => st.level = 0.0,
+                AdsrStage::Attack => {
+                    st.level += dt / atk;
+                    if st.level >= 1.0 {
+                        st.level = 1.0;
+                        st.stage = AdsrStage::Decay;
+                    }
+                }
+                AdsrStage::Decay => {
+                    st.level -= dt / dec * (1.0 - sus).max(0.01);
+                    if st.level <= sus {
+                        st.level = sus;
+                        st.stage = AdsrStage::Sustain;
+                    }
+                }
+                AdsrStage::Sustain => {
+                    st.level = sus;
+                    if !high {
+                        st.stage = AdsrStage::Release;
+                    }
+                }
+                AdsrStage::Release => {
+                    st.level -= dt / rel;
+                    if st.level <= 0.0 {
+                        st.level = 0.0;
+                        st.stage = AdsrStage::Idle;
+                    }
+                }
+            }
+            ChopData {
+                channels: vec![("env".into(), st.level)],
+            }
+        }
+        NodeKind::SpeedChop { rate, reset } => {
+            let v = input.map(|c| c.first_value()).unwrap_or(1.0);
+            let acc = rt.speed_state.entry(node_id).or_insert(0.0);
+            if *reset {
+                *acc = 0.0;
+            } else {
+                *acc += v * get_p("rate", *rate) * dt;
+            }
+            ChopData {
+                channels: vec![("speed".into(), *acc)],
+            }
+        }
+        NodeKind::TrailChop { length } => {
+            let src = input.cloned().unwrap_or_default();
+            let v = src.first_value();
+            let cap = (*length).clamp(16, 256) as usize;
+            let q = rt.trails.entry(node_id).or_default();
+            if q.len() >= cap {
+                q.pop_front();
+            }
+            q.push_back(v);
+            src
+        }
+        NodeKind::TimelineChop { bpm } => {
+            let b = get_p("bpm", *bpm).max(1.0);
+            let beat = time * (b / 60.0);
+            let bar = (beat / 4.0).floor();
+            ChopData {
+                channels: vec![
+                    ("seconds".into(), time),
+                    ("frame".into(), rt.frame_count as f32),
+                    ("beat".into(), beat),
+                    ("bar".into(), bar),
+                    ("bpm".into(), b),
+                ],
+            }
+        }
+        NodeKind::MouseChop => ChopData {
+            channels: vec![
+                ("nx".into(), rt.mouse_state[0]),
+                ("ny".into(), rt.mouse_state[1]),
+                ("lmb".into(), rt.mouse_state[2]),
+                ("rmb".into(), rt.mouse_state[3]),
+            ],
+        },
+        NodeKind::MergeChop => {
+            let mut channels = input.map(|c| c.channels.clone()).unwrap_or_default();
+            if let Some(b) = input2 {
+                channels.extend(b.channels.clone());
+            }
             ChopData { channels }
         }
         NodeKind::ChopNoise {

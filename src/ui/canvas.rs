@@ -23,6 +23,102 @@ impl<'a> PrismSnarlViewer<'a> {
     }
 }
 
+pub fn all_operator_catalog() -> Vec<(&'static str, Vec<(&'static str, NodeKind)>)> {
+    vec![
+        (
+            "TOP (Texture)",
+            vec![
+                ("Constant", NodeKind::ConstantTop { color: [0.1, 0.4, 0.9, 1.0] }),
+                ("Circle", NodeKind::CircleTop { center: [0.5, 0.5], radius: 0.3, softness: 0.02, fill: [1.0, 1.0, 1.0, 1.0], bg: [0.0, 0.0, 0.0, 1.0] }),
+                ("Text", NodeKind::TextTop { text: "PRISM".into(), scale: 4.0, pos: [0.15, 0.4], color: [1.0, 1.0, 1.0, 1.0] }),
+                ("Movie / Image File In", NodeKind::MovieFileIn { path: String::new() }),
+                ("Noise", NodeKind::Noise { scale: 4.0, speed: 0.4, octaves: 4, seed: 1.0, monochrome: false }),
+                ("Ramp", NodeKind::Ramp { angle: 0.0, phase: 0.0, color_a: [0.1, 0.2, 0.8, 1.0], color_b: [0.9, 0.3, 0.5, 1.0] }),
+                ("Transform", NodeKind::Transform { translate: [0.0, 0.0], rotate_deg: 0.0, scale: [1.0, 1.0] }),
+                ("Composite", NodeKind::Composite { mode: BlendMode::Over, opacity: 1.0 }),
+                ("Displace", NodeKind::Displace { strength: [0.05, 0.05], midpoint: 0.5 }),
+                ("Level", NodeKind::Level { brightness: 0.0, contrast: 1.0, gamma: 1.0, saturation: 1.0 }),
+                ("HSV Adjust", NodeKind::HsvAdjust { hue_shift: 0.0, saturation: 1.0, value: 1.0 }),
+                ("Chroma Key", NodeKind::ChromaKey { key_color: [0.0, 1.0, 0.0], tolerance: 0.25, softness: 0.1 }),
+                ("Lookup LUT", NodeKind::LookupTop { strength: 1.0 }),
+                ("Kaleidoscope / Mirror", NodeKind::MirrorTop { segments: 6, angle_deg: 0.0, zoom: 1.0 }),
+                ("Blur", NodeKind::Blur { radius: 2.0, passes: 1 }),
+                ("Edge", NodeKind::Edge { strength: 1.5, threshold: 0.05 }),
+                ("Feedback", NodeKind::Feedback { decay: 0.92, reset: false }),
+                ("Cache / Delay", NodeKind::CacheTop { max_frames: 16, delay_frames: 8 }),
+                ("Webcam In", NodeKind::Webcam { device_index: 0, active: true }),
+                ("Custom WGSL Shader", NodeKind::CustomShader { wgsl_code: NodeKind::default_custom_wgsl() }),
+                ("Compute WGSL Shader", NodeKind::ComputeShader { wgsl_code: NodeKind::default_compute_wgsl() }),
+                ("Render 3D", NodeKind::RenderTop { ambient: 0.18, exposure: 1.0 }),
+                ("Out", NodeKind::Out { fullscreen_monitor: false, share_spout_ndi: false }),
+            ],
+        ),
+        (
+            "CHOP (Channel)",
+            vec![
+                ("Constant", NodeKind::ConstantChop { channels: vec![("c0".into(), 1.0), ("c1".into(), 0.5)] }),
+                ("Audio In (FFT + Beat)", NodeKind::AudioIn { gain: 2.0, beat_threshold: 1.3, smoothing: 0.5 }),
+                ("LFO", NodeKind::Lfo { waveform: LfoWaveform::Sine, frequency: 1.0, amplitude: 1.0, offset: 0.0, phase: 0.0 }),
+                ("Math", NodeKind::Math { op: MathOp::Multiply, value: 1.0, in_min: 0.0, in_max: 1.0, out_min: 0.0, out_max: 1.0 }),
+                ("Lag / Filter", NodeKind::Lag { attack: 0.1, release: 0.25 }),
+                ("Trigger ADSR", NodeKind::TriggerChop { threshold: 0.5, attack: 0.05, decay: 0.2, sustain: 0.6, release: 0.4, manual_trigger: false }),
+                ("Speed (Integrate)", NodeKind::SpeedChop { rate: 1.0, reset: false }),
+                ("Trail Scope", NodeKind::TrailChop { length: 96 }),
+                ("Timeline", NodeKind::TimelineChop { bpm: 120.0 }),
+                ("Mouse", NodeKind::MouseChop),
+                ("Merge", NodeKind::MergeChop),
+                ("Noise", NodeKind::ChopNoise { frequency: 1.0, amplitude: 1.0, seed: 1.0 }),
+                ("MIDI In", NodeKind::Midi { channel_filter: 0, cc_number: 1 }),
+                ("OSC In", NodeKind::Osc { port: 9000, address: "/prism/val".into() }),
+            ],
+        ),
+        (
+            "SOP / SDF (3D)",
+            vec![
+                ("Grid Mesh", NodeKind::GridSop { size: [2.5, 2.5], rows: 16, cols: 16 }),
+                ("Sphere Mesh", NodeKind::SphereSop { radius: 0.9, rings: 16, segments: 24 }),
+                ("Box Mesh", NodeKind::BoxSop { size: [1.2, 1.2, 1.2] }),
+                ("Torus Mesh", NodeKind::TorusSop { major_radius: 0.9, minor_radius: 0.32, rings: 16, segments: 32 }),
+                ("Transform SOP", NodeKind::TransformSop { translate: [0.0, 0.0, 0.0], rotate_deg: [0.0, 0.0, 0.0], scale: [1.0, 1.0, 1.0] }),
+                ("Noise SOP", NodeKind::NoiseSop { amplitude: 0.2, frequency: 3.0, speed: 1.5 }),
+                ("Merge SOP", NodeKind::MergeSop),
+                ("SDF Primitive", NodeKind::SdfPrimitive { shape: SdfShape::Sphere, position: [0.0, 0.0, 0.0], size: [0.7, 0.7, 0.7], color: [0.3, 0.85, 1.0] }),
+                ("SDF Combine", NodeKind::SdfCombine { op: SdfCombineOp::SmoothUnion, smooth_k: 0.35 }),
+                ("Mesh Gen (Instanced)", NodeKind::MeshGen { subdivisions: 16, radius: 1.1, twist: 2.0, instance_count: 8 }),
+                ("Camera", NodeKind::Camera { position: [0.0, 1.4, 3.8], target: [0.0, 0.0, 0.0], fov_deg: 50.0 }),
+                ("Light", NodeKind::Light { direction: [0.6, 0.8, 0.5], color: [1.0, 0.96, 0.9], intensity: 1.2 }),
+                ("Raymarch Render", NodeKind::RaymarchRender { max_steps: 72, ambient: 0.2, glow: 0.6 }),
+            ],
+        ),
+        (
+            "MAT (Material)",
+            vec![
+                ("PBR Material", NodeKind::PbrMat { base_color: [0.25, 0.75, 0.98, 1.0], metallic: 0.6, roughness: 0.25, emissive: [0.0, 0.05, 0.1] }),
+                ("Phong Material", NodeKind::WireframeMat { color: [0.95, 0.35, 0.7, 1.0], shininess: 32.0 }),
+            ],
+        ),
+        (
+            "DAT (Data & Script)",
+            vec![
+                ("Table", NodeKind::Table { rows: vec![vec!["key".into(), "val".into()], vec!["speed".into(), "1.0".into()]] }),
+                ("JSON Parser", NodeKind::JsonParser { raw_json: "{\"intensity\": 0.75}".into(), query_key: "intensity".into() }),
+                ("Text", NodeKind::Text { content: "Hello Prism".into() }),
+                ("Rhai Script", NodeKind::RhaiScript { script: "(time * 2.0).sin() * 0.5 + 0.5".into() }),
+                ("Execute DAT", NodeKind::ExecuteDat { script: "(time * 3.0).cos()".into(), on_beat: false }),
+                ("Evaluate DAT", NodeKind::EvaluateDat { expression: "text".into() }),
+            ],
+        ),
+        (
+            "COMP (Component)",
+            vec![
+                ("Geometry COMP", NodeKind::GeometryComp { translate: [0.0, 0.0, 0.0], rotate_deg: [0.0, 0.0, 0.0], scale: [1.0, 1.0, 1.0] }),
+                ("Window Perform COMP", NodeKind::WindowComp { title: "Perform".into(), borderless: true, perform_mode: false }),
+                ("Base COMP", NodeKind::BaseComp { label: "Subnetwork".into(), notes: "Organize operators".into() }),
+            ],
+        ),
+    ]
+}
+
 impl<'a> SnarlViewer<NodeData> for PrismSnarlViewer<'a> {
     fn title(&mut self, node: &NodeData) -> String {
         let prefix = if node.bypass { "[BYPASS] " } else { "" };
@@ -114,7 +210,7 @@ impl<'a> SnarlViewer<NodeData> for PrismSnarlViewer<'a> {
             *self.selected_node = Some(node_id);
         }
 
-        // Inline TOP / Raymarch live GPU preview
+        // Inline TOP / Raymarch / Render3D live GPU preview
         if let Some(tex) = self.engine.top_outputs.get(&uid) {
             let (rect, resp) = ui.allocate_exact_size(egui::vec2(160.0, 90.0), egui::Sense::click());
             if resp.clicked() {
@@ -124,6 +220,28 @@ impl<'a> SnarlViewer<NodeData> for PrismSnarlViewer<'a> {
                 rect,
                 TexturePreviewCallback::from_pooled(uid, tex, self.target_format),
             ));
+        }
+
+        // Inline Trail Scope waveform if TrailChop
+        if let Some(trail) = self.engine.chop_rt.trails.get(&uid) {
+            if trail.len() >= 2 {
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(160.0, 36.0), egui::Sense::hover());
+                ui.painter().rect_filled(rect, 3.0, Color32::from_gray(20));
+                let pts: Vec<Pos2> = trail
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| {
+                        let x = rect.left() + (i as f32 / (trail.len() - 1) as f32) * rect.width();
+                        let norm = (v.clamp(-1.0, 1.0) * 0.5 + 0.5).clamp(0.0, 1.0);
+                        let y = rect.bottom() - norm * rect.height();
+                        egui::pos2(x, y)
+                    })
+                    .collect();
+                ui.painter().add(egui::Shape::line(
+                    pts,
+                    egui::Stroke::new(1.5, Color32::from_rgb(56, 189, 248)),
+                ));
+            }
         }
 
         // Inline CHOP channels (draggable onto any inspector slider!)
@@ -136,7 +254,10 @@ impl<'a> SnarlViewer<NodeData> for PrismSnarlViewer<'a> {
                 };
                 ui.dnd_drag_source(ui.make_persistent_id(("chop_drag", uid, idx)), payload, |ui| {
                     ui.horizontal(|ui| {
-                        ui.colored_label(Color32::from_rgb(56, 189, 248), format!("{ch_name}: {val:.3}"));
+                        ui.colored_label(
+                            Color32::from_rgb(56, 189, 248),
+                            format!("{ch_name}: {val:.3}"),
+                        );
                         let norm = (*val).clamp(-1.0, 1.0) * 0.5 + 0.5;
                         let (bar_rect, _) =
                             ui.allocate_exact_size(egui::vec2(60.0, 10.0), egui::Sense::hover());
@@ -174,81 +295,18 @@ impl<'a> SnarlViewer<NodeData> for PrismSnarlViewer<'a> {
     }
 
     fn show_graph_menu(&mut self, pos: Pos2, ui: &mut Ui, snarl: &mut Snarl<NodeData>) {
-        ui.label("Add Operator");
+        ui.label("Add Operator (or press Tab)");
         ui.separator();
-
-        ui.menu_button("TOP (Texture)", |ui| {
-            let items: Vec<(&str, NodeKind)> = vec![
-                ("Noise", NodeKind::Noise { scale: 4.0, speed: 0.4, octaves: 4, seed: 1.0, monochrome: false }),
-                ("Ramp", NodeKind::Ramp { angle: 0.0, phase: 0.0, color_a: [0.1, 0.2, 0.8, 1.0], color_b: [0.9, 0.3, 0.5, 1.0] }),
-                ("Transform", NodeKind::Transform { translate: [0.0, 0.0], rotate_deg: 0.0, scale: [1.0, 1.0] }),
-                ("Composite", NodeKind::Composite { mode: BlendMode::Over, opacity: 1.0 }),
-                ("Displace", NodeKind::Displace { strength: [0.05, 0.05], midpoint: 0.5 }),
-                ("Level", NodeKind::Level { brightness: 0.0, contrast: 1.0, gamma: 1.0, saturation: 1.0 }),
-                ("Blur", NodeKind::Blur { radius: 2.0, passes: 1 }),
-                ("Edge", NodeKind::Edge { strength: 1.5, threshold: 0.05 }),
-                ("Feedback", NodeKind::Feedback { decay: 0.92, reset: false }),
-                ("Webcam In", NodeKind::Webcam { device_index: 0, active: true }),
-                ("Custom WGSL Shader", NodeKind::CustomShader { wgsl_code: NodeKind::default_custom_wgsl() }),
-                ("Out", NodeKind::Out { fullscreen_monitor: false, share_spout_ndi: false }),
-            ];
-            for (label, kind) in items {
-                if ui.button(label).clicked() {
-                    self.spawn_node(snarl, pos, kind);
-                    ui.close();
+        for (cat_name, items) in all_operator_catalog() {
+            ui.menu_button(cat_name, |ui| {
+                for (label, kind) in items {
+                    if ui.button(label).clicked() {
+                        self.spawn_node(snarl, pos, kind);
+                        ui.close();
+                    }
                 }
-            }
-        });
-
-        ui.menu_button("CHOP (Channel)", |ui| {
-            let items: Vec<(&str, NodeKind)> = vec![
-                ("Audio In (FFT + Beat)", NodeKind::AudioIn { gain: 2.0, beat_threshold: 1.3, smoothing: 0.5 }),
-                ("LFO", NodeKind::Lfo { waveform: LfoWaveform::Sine, frequency: 1.0, amplitude: 1.0, offset: 0.0, phase: 0.0 }),
-                ("Math", NodeKind::Math { op: MathOp::Multiply, value: 1.0, in_min: 0.0, in_max: 1.0, out_min: 0.0, out_max: 1.0 }),
-                ("Lag / Filter", NodeKind::Lag { attack: 0.1, release: 0.25 }),
-                ("Noise", NodeKind::ChopNoise { frequency: 1.0, amplitude: 1.0, seed: 1.0 }),
-                ("MIDI In", NodeKind::Midi { channel_filter: 0, cc_number: 1 }),
-                ("OSC In", NodeKind::Osc { port: 9000, address: "/prism/val".into() }),
-            ];
-            for (label, kind) in items {
-                if ui.button(label).clicked() {
-                    self.spawn_node(snarl, pos, kind);
-                    ui.close();
-                }
-            }
-        });
-
-        ui.menu_button("SOP / SDF (3D)", |ui| {
-            let items: Vec<(&str, NodeKind)> = vec![
-                ("SDF Primitive", NodeKind::SdfPrimitive { shape: SdfShape::Sphere, position: [0.0, 0.0, 0.0], size: [0.7, 0.7, 0.7], color: [0.3, 0.85, 1.0] }),
-                ("SDF Combine", NodeKind::SdfCombine { op: SdfCombineOp::SmoothUnion, smooth_k: 0.35 }),
-                ("Mesh Gen (Instanced)", NodeKind::MeshGen { subdivisions: 16, radius: 1.1, twist: 2.0, instance_count: 8 }),
-                ("Camera", NodeKind::Camera { position: [0.0, 1.4, 3.8], target: [0.0, 0.0, 0.0], fov_deg: 50.0 }),
-                ("Light", NodeKind::Light { direction: [0.6, 0.8, 0.5], color: [1.0, 0.96, 0.9], intensity: 1.2 }),
-                ("Raymarch Render", NodeKind::RaymarchRender { max_steps: 72, ambient: 0.2, glow: 0.6 }),
-            ];
-            for (label, kind) in items {
-                if ui.button(label).clicked() {
-                    self.spawn_node(snarl, pos, kind);
-                    ui.close();
-                }
-            }
-        });
-
-        ui.menu_button("DAT (Data & Script)", |ui| {
-            let items: Vec<(&str, NodeKind)> = vec![
-                ("Table", NodeKind::Table { rows: vec![vec!["key".into(), "val".into()], vec!["speed".into(), "1.0".into()]] }),
-                ("JSON Parser", NodeKind::JsonParser { raw_json: "{\"intensity\": 0.75}".into(), query_key: "intensity".into() }),
-                ("Text", NodeKind::Text { content: "Hello Prism".into() }),
-                ("Rhai Script", NodeKind::RhaiScript { script: "(time * 2.0).sin() * 0.5 + 0.5".into() }),
-            ];
-            for (label, kind) in items {
-                if ui.button(label).clicked() {
-                    self.spawn_node(snarl, pos, kind);
-                    ui.close();
-                }
-            }
-        });
+            });
+        }
     }
 
     fn has_node_menu(&mut self, _node: &NodeData) -> bool {

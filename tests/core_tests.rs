@@ -1,8 +1,10 @@
 use prism_studio::engine::project::{build_preset, PresetKind, ProjectFile};
-use prism_studio::engine::shader::{validate_wgsl, TOP_PREAMBLE};
+use prism_studio::engine::shader::{validate_wgsl, COMPUTE_PREAMBLE, TOP_PREAMBLE};
 use prism_studio::nodes::chop::{evaluate_chop_node, ChopRuntime};
 use prism_studio::nodes::dat::{evaluate_dat_node, DatRuntime};
-use prism_studio::nodes::sop::shaders::SHADER_RAYMARCH;
+use prism_studio::nodes::mat::evaluate_mat_node;
+use prism_studio::nodes::sop::evaluate_sop_node;
+use prism_studio::nodes::sop::shaders::{SHADER_PBR_3D, SHADER_RAYMARCH};
 use prism_studio::nodes::top::shaders::*;
 use prism_studio::nodes::{LfoWaveform, MathOp, NodeKind};
 use std::collections::HashMap;
@@ -11,12 +13,18 @@ use std::collections::HashMap;
 fn all_builtin_wgsl_shaders_validate_with_naga() {
     let shaders = [
         ("passthrough", SHADER_PASSTHROUGH),
+        ("constant", SHADER_CONSTANT),
+        ("circle", SHADER_CIRCLE),
         ("noise", SHADER_NOISE),
         ("ramp", SHADER_RAMP),
         ("transform", SHADER_TRANSFORM),
         ("composite", SHADER_COMPOSITE),
         ("displace", SHADER_DISPLACE),
         ("level", SHADER_LEVEL),
+        ("hsv", SHADER_HSV),
+        ("chromakey", SHADER_CHROMA_KEY),
+        ("lookup", SHADER_LOOKUP),
+        ("mirror", SHADER_MIRROR),
         ("blur", SHADER_BLUR),
         ("edge", SHADER_EDGE),
         ("feedback", SHADER_FEEDBACK),
@@ -32,10 +40,23 @@ fn all_builtin_wgsl_shaders_validate_with_naga() {
         );
     }
 
+    let compute_full = format!("{COMPUTE_PREAMBLE}\n{}", NodeKind::default_compute_wgsl());
+    assert!(
+        validate_wgsl(&compute_full).is_ok(),
+        "Compute shader failed naga validation: {:?}",
+        validate_wgsl(&compute_full)
+    );
+
     assert!(
         validate_wgsl(SHADER_RAYMARCH).is_ok(),
         "Raymarch shader failed naga validation: {:?}",
         validate_wgsl(SHADER_RAYMARCH)
+    );
+
+    assert!(
+        validate_wgsl(SHADER_PBR_3D).is_ok(),
+        "PBR 3D shader failed naga validation: {:?}",
+        validate_wgsl(SHADER_PBR_3D)
     );
 }
 
@@ -52,6 +73,8 @@ fn presets_serialize_and_deserialize_clean_json() {
         PresetKind::FeedbackFluid,
         PresetKind::Raymarch3D,
         PresetKind::CustomWgslRhai,
+        PresetKind::PbrMesh3D,
+        PresetKind::ComputeKaleidoscope,
     ] {
         let proj = build_preset(preset);
         let json = serde_json::to_string_pretty(&proj).expect("serialize preset");
@@ -62,7 +85,7 @@ fn presets_serialize_and_deserialize_clean_json() {
 }
 
 #[test]
-fn chop_and_rhai_evaluation_work_without_panics() {
+fn chop_sop_mat_and_rhai_evaluation_work_without_panics() {
     let mut chop_rt = ChopRuntime::new();
     let lfo = evaluate_chop_node(
         &mut chop_rt,
@@ -77,6 +100,7 @@ fn chop_and_rhai_evaluation_work_without_panics() {
         false,
         0.25,
         0.016,
+        None,
         None,
         &HashMap::new(),
     );
@@ -97,9 +121,57 @@ fn chop_and_rhai_evaluation_work_without_panics() {
         0.25,
         0.016,
         Some(&lfo),
+        None,
         &HashMap::new(),
     );
     assert!((doubled.first_value() - 6.0).abs() < 1e-4);
+
+    let env = evaluate_chop_node(
+        &mut chop_rt,
+        10,
+        &NodeKind::TriggerChop {
+            threshold: 0.5,
+            attack: 0.01,
+            decay: 0.1,
+            sustain: 0.5,
+            release: 0.1,
+            manual_trigger: true,
+        },
+        false,
+        0.1,
+        0.016,
+        None,
+        None,
+        &HashMap::new(),
+    );
+    assert!(env.first_value() > 0.0);
+
+    let torus = evaluate_sop_node(
+        &NodeKind::TorusSop {
+            major_radius: 1.0,
+            minor_radius: 0.3,
+            rings: 12,
+            segments: 18,
+        },
+        0.0,
+        None,
+        None,
+        &HashMap::new(),
+    );
+    assert!(!torus.mesh.vertices.is_empty());
+    assert!(!torus.mesh.indices.is_empty());
+
+    let mat = evaluate_mat_node(
+        &NodeKind::PbrMat {
+            base_color: [1.0, 0.5, 0.2, 1.0],
+            metallic: 0.8,
+            roughness: 0.2,
+            emissive: [0.0; 3],
+        },
+        None,
+        &HashMap::new(),
+    );
+    assert!((mat.metallic - 0.8).abs() < 1e-4);
 
     let mut dat_rt = DatRuntime::new();
     let dat = evaluate_dat_node(
@@ -114,7 +186,6 @@ fn chop_and_rhai_evaluation_work_without_panics() {
     );
     assert!((dat.chop_out.first_value() - 3.0).abs() < 1e-4);
 
-    // Invalid Rhai script should record an error and not panic
     let _ = evaluate_dat_node(
         &mut dat_rt,
         4,

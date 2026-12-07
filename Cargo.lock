@@ -2188,6 +2188,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -3611,6 +3613,7 @@ dependencies = [
  "egui-snarl",
  "egui-wgpu",
  "env_logger",
+ "image",
  "log",
  "midir",
  "naga",

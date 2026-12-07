@@ -1,5 +1,6 @@
 pub mod chop;
 pub mod dat;
+pub mod mat;
 pub mod sop;
 pub mod top;
 
@@ -7,13 +8,15 @@ use egui::Color32;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// The four TouchDesigner-inspired operator families plus their wire colors.
+/// The six TouchDesigner operator families and their wire colors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PinFamily {
     Top,  // Texture Operator (Green)
     Chop, // Channel Operator (Blue)
     Sop,  // Surface / SDF 3D Operator (Cyan)
+    Mat,  // Material Operator (Pink/Magenta)
     Dat,  // Data & Scripting Operator (Purple)
+    Comp, // Component / Container Operator (Gold)
 }
 
 impl PinFamily {
@@ -22,7 +25,9 @@ impl PinFamily {
             PinFamily::Top => Color32::from_rgb(52, 211, 153),   // Green
             PinFamily::Chop => Color32::from_rgb(56, 189, 248),  // Blue
             PinFamily::Sop => Color32::from_rgb(34, 211, 238),   // Cyan
+            PinFamily::Mat => Color32::from_rgb(244, 114, 182),  // Magenta
             PinFamily::Dat => Color32::from_rgb(192, 132, 252),  // Purple
+            PinFamily::Comp => Color32::from_rgb(251, 191, 36),  // Gold
         }
     }
 
@@ -31,7 +36,9 @@ impl PinFamily {
             PinFamily::Top => Color32::from_rgb(20, 83, 45),
             PinFamily::Chop => Color32::from_rgb(12, 74, 110),
             PinFamily::Sop => Color32::from_rgb(22, 78, 99),
+            PinFamily::Mat => Color32::from_rgb(112, 26, 72),
             PinFamily::Dat => Color32::from_rgb(88, 28, 135),
+            PinFamily::Comp => Color32::from_rgb(113, 63, 18),
         }
     }
 
@@ -40,7 +47,9 @@ impl PinFamily {
             PinFamily::Top => "TOP",
             PinFamily::Chop => "CHOP",
             PinFamily::Sop => "SOP",
+            PinFamily::Mat => "MAT",
             PinFamily::Dat => "DAT",
+            PinFamily::Comp => "COMP",
         }
     }
 }
@@ -244,6 +253,25 @@ impl SdfCombineOp {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum NodeKind {
     // --- TOP (Texture Operators) ---
+    ConstantTop {
+        color: [f32; 4],
+    },
+    CircleTop {
+        center: [f32; 2],
+        radius: f32,
+        softness: f32,
+        fill: [f32; 4],
+        bg: [f32; 4],
+    },
+    TextTop {
+        text: String,
+        scale: f32,
+        pos: [f32; 2],
+        color: [f32; 4],
+    },
+    MovieFileIn {
+        path: String,
+    },
     Noise {
         scale: f32,
         speed: f32,
@@ -276,6 +304,24 @@ pub enum NodeKind {
         gamma: f32,
         saturation: f32,
     },
+    HsvAdjust {
+        hue_shift: f32,
+        saturation: f32,
+        value: f32,
+    },
+    ChromaKey {
+        key_color: [f32; 3],
+        tolerance: f32,
+        softness: f32,
+    },
+    LookupTop {
+        strength: f32,
+    },
+    MirrorTop {
+        segments: u32,
+        angle_deg: f32,
+        zoom: f32,
+    },
     Blur {
         radius: f32,
         passes: u32,
@@ -288,6 +334,10 @@ pub enum NodeKind {
         decay: f32,
         reset: bool,
     },
+    CacheTop {
+        max_frames: u32,
+        delay_frames: u32,
+    },
     Webcam {
         device_index: u32,
         active: bool,
@@ -295,12 +345,22 @@ pub enum NodeKind {
     CustomShader {
         wgsl_code: String,
     },
+    ComputeShader {
+        wgsl_code: String,
+    },
+    RenderTop {
+        ambient: f32,
+        exposure: f32,
+    },
     Out {
         fullscreen_monitor: bool,
         share_spout_ndi: bool,
     },
 
     // --- CHOP (Channel Operators) ---
+    ConstantChop {
+        channels: Vec<(String, f32)>,
+    },
     AudioIn {
         gain: f32,
         beat_threshold: f32,
@@ -325,6 +385,26 @@ pub enum NodeKind {
         attack: f32,
         release: f32,
     },
+    TriggerChop {
+        threshold: f32,
+        attack: f32,
+        decay: f32,
+        sustain: f32,
+        release: f32,
+        manual_trigger: bool,
+    },
+    SpeedChop {
+        rate: f32,
+        reset: bool,
+    },
+    TrailChop {
+        length: u32,
+    },
+    TimelineChop {
+        bpm: f32,
+    },
+    MouseChop,
+    MergeChop,
     ChopNoise {
         frequency: f32,
         amplitude: f32,
@@ -340,6 +420,36 @@ pub enum NodeKind {
     },
 
     // --- SOP / SDF (3D Geometry & Raymarching) ---
+    GridSop {
+        size: [f32; 2],
+        rows: u32,
+        cols: u32,
+    },
+    SphereSop {
+        radius: f32,
+        rings: u32,
+        segments: u32,
+    },
+    BoxSop {
+        size: [f32; 3],
+    },
+    TorusSop {
+        major_radius: f32,
+        minor_radius: f32,
+        rings: u32,
+        segments: u32,
+    },
+    TransformSop {
+        translate: [f32; 3],
+        rotate_deg: [f32; 3],
+        scale: [f32; 3],
+    },
+    NoiseSop {
+        amplitude: f32,
+        frequency: f32,
+        speed: f32,
+    },
+    MergeSop,
     SdfPrimitive {
         shape: SdfShape,
         position: [f32; 3],
@@ -372,6 +482,18 @@ pub enum NodeKind {
         glow: f32,
     },
 
+    // --- MAT (Materials) ---
+    PbrMat {
+        base_color: [f32; 4],
+        metallic: f32,
+        roughness: f32,
+        emissive: [f32; 3],
+    },
+    WireframeMat {
+        color: [f32; 4],
+        shininess: f32,
+    },
+
     // --- DAT (Data & Scripting) ---
     Table {
         rows: Vec<Vec<String>>,
@@ -385,6 +507,29 @@ pub enum NodeKind {
     },
     RhaiScript {
         script: String,
+    },
+    ExecuteDat {
+        script: String,
+        on_beat: bool,
+    },
+    EvaluateDat {
+        expression: String,
+    },
+
+    // --- COMP (Components & Containers) ---
+    GeometryComp {
+        translate: [f32; 3],
+        rotate_deg: [f32; 3],
+        scale: [f32; 3],
+    },
+    WindowComp {
+        title: String,
+        borderless: bool,
+        perform_mode: bool,
+    },
+    BaseComp {
+        label: String,
+        notes: String,
     },
 }
 
@@ -428,64 +573,122 @@ impl NodeData {
 impl NodeKind {
     pub fn family(&self) -> PinFamily {
         match self {
-            NodeKind::Noise { .. }
+            NodeKind::ConstantTop { .. }
+            | NodeKind::CircleTop { .. }
+            | NodeKind::TextTop { .. }
+            | NodeKind::MovieFileIn { .. }
+            | NodeKind::Noise { .. }
             | NodeKind::Ramp { .. }
             | NodeKind::Transform { .. }
             | NodeKind::Composite { .. }
             | NodeKind::Displace { .. }
             | NodeKind::Level { .. }
+            | NodeKind::HsvAdjust { .. }
+            | NodeKind::ChromaKey { .. }
+            | NodeKind::LookupTop { .. }
+            | NodeKind::MirrorTop { .. }
             | NodeKind::Blur { .. }
             | NodeKind::Edge { .. }
             | NodeKind::Feedback { .. }
+            | NodeKind::CacheTop { .. }
             | NodeKind::Webcam { .. }
             | NodeKind::CustomShader { .. }
+            | NodeKind::ComputeShader { .. }
+            | NodeKind::RenderTop { .. }
             | NodeKind::Out { .. } => PinFamily::Top,
 
-            NodeKind::AudioIn { .. }
+            NodeKind::ConstantChop { .. }
+            | NodeKind::AudioIn { .. }
             | NodeKind::Lfo { .. }
             | NodeKind::Math { .. }
             | NodeKind::Lag { .. }
+            | NodeKind::TriggerChop { .. }
+            | NodeKind::SpeedChop { .. }
+            | NodeKind::TrailChop { .. }
+            | NodeKind::TimelineChop { .. }
+            | NodeKind::MouseChop
+            | NodeKind::MergeChop
             | NodeKind::ChopNoise { .. }
             | NodeKind::Midi { .. }
             | NodeKind::Osc { .. } => PinFamily::Chop,
 
-            NodeKind::SdfPrimitive { .. }
+            NodeKind::GridSop { .. }
+            | NodeKind::SphereSop { .. }
+            | NodeKind::BoxSop { .. }
+            | NodeKind::TorusSop { .. }
+            | NodeKind::TransformSop { .. }
+            | NodeKind::NoiseSop { .. }
+            | NodeKind::MergeSop
+            | NodeKind::SdfPrimitive { .. }
             | NodeKind::SdfCombine { .. }
             | NodeKind::MeshGen { .. }
             | NodeKind::Camera { .. }
             | NodeKind::Light { .. }
             | NodeKind::RaymarchRender { .. } => PinFamily::Sop,
 
+            NodeKind::PbrMat { .. } | NodeKind::WireframeMat { .. } => PinFamily::Mat,
+
             NodeKind::Table { .. }
             | NodeKind::JsonParser { .. }
             | NodeKind::Text { .. }
-            | NodeKind::RhaiScript { .. } => PinFamily::Dat,
+            | NodeKind::RhaiScript { .. }
+            | NodeKind::ExecuteDat { .. }
+            | NodeKind::EvaluateDat { .. } => PinFamily::Dat,
+
+            NodeKind::GeometryComp { .. }
+            | NodeKind::WindowComp { .. }
+            | NodeKind::BaseComp { .. } => PinFamily::Comp,
         }
     }
 
     pub fn default_name(&self) -> &'static str {
         match self {
+            NodeKind::ConstantTop { .. } => "Constant TOP",
+            NodeKind::CircleTop { .. } => "Circle TOP",
+            NodeKind::TextTop { .. } => "Text TOP",
+            NodeKind::MovieFileIn { .. } => "Movie/Image In TOP",
             NodeKind::Noise { .. } => "Noise TOP",
             NodeKind::Ramp { .. } => "Ramp TOP",
             NodeKind::Transform { .. } => "Transform TOP",
             NodeKind::Composite { .. } => "Composite TOP",
             NodeKind::Displace { .. } => "Displace TOP",
             NodeKind::Level { .. } => "Level TOP",
+            NodeKind::HsvAdjust { .. } => "HSV Adjust TOP",
+            NodeKind::ChromaKey { .. } => "Chroma Key TOP",
+            NodeKind::LookupTop { .. } => "Lookup LUT TOP",
+            NodeKind::MirrorTop { .. } => "Kaleidoscope TOP",
             NodeKind::Blur { .. } => "Blur TOP",
             NodeKind::Edge { .. } => "Edge TOP",
             NodeKind::Feedback { .. } => "Feedback TOP",
+            NodeKind::CacheTop { .. } => "Cache/Delay TOP",
             NodeKind::Webcam { .. } => "Webcam In TOP",
             NodeKind::CustomShader { .. } => "Custom WGSL TOP",
+            NodeKind::ComputeShader { .. } => "Compute WGSL TOP",
+            NodeKind::RenderTop { .. } => "Render 3D TOP",
             NodeKind::Out { .. } => "Out TOP",
 
+            NodeKind::ConstantChop { .. } => "Constant CHOP",
             NodeKind::AudioIn { .. } => "Audio In CHOP",
             NodeKind::Lfo { .. } => "LFO CHOP",
             NodeKind::Math { .. } => "Math CHOP",
             NodeKind::Lag { .. } => "Lag CHOP",
+            NodeKind::TriggerChop { .. } => "Trigger ADSR CHOP",
+            NodeKind::SpeedChop { .. } => "Speed CHOP",
+            NodeKind::TrailChop { .. } => "Trail Scope CHOP",
+            NodeKind::TimelineChop { .. } => "Timeline CHOP",
+            NodeKind::MouseChop => "Mouse CHOP",
+            NodeKind::MergeChop => "Merge CHOP",
             NodeKind::ChopNoise { .. } => "Noise CHOP",
             NodeKind::Midi { .. } => "MIDI In CHOP",
             NodeKind::Osc { .. } => "OSC In CHOP",
 
+            NodeKind::GridSop { .. } => "Grid SOP",
+            NodeKind::SphereSop { .. } => "Sphere SOP",
+            NodeKind::BoxSop { .. } => "Box SOP",
+            NodeKind::TorusSop { .. } => "Torus SOP",
+            NodeKind::TransformSop { .. } => "Transform SOP",
+            NodeKind::NoiseSop { .. } => "Noise SOP",
+            NodeKind::MergeSop => "Merge SOP",
             NodeKind::SdfPrimitive { .. } => "SDF Primitive",
             NodeKind::SdfCombine { .. } => "SDF Combine",
             NodeKind::MeshGen { .. } => "Mesh Gen SOP",
@@ -493,135 +696,179 @@ impl NodeKind {
             NodeKind::Light { .. } => "Light SOP",
             NodeKind::RaymarchRender { .. } => "Raymarch Render",
 
+            NodeKind::PbrMat { .. } => "PBR MAT",
+            NodeKind::WireframeMat { .. } => "Phong MAT",
+
             NodeKind::Table { .. } => "Table DAT",
             NodeKind::JsonParser { .. } => "JSON Parser DAT",
             NodeKind::Text { .. } => "Text DAT",
             NodeKind::RhaiScript { .. } => "Rhai Script DAT",
+            NodeKind::ExecuteDat { .. } => "Execute DAT",
+            NodeKind::EvaluateDat { .. } => "Evaluate DAT",
+
+            NodeKind::GeometryComp { .. } => "Geometry COMP",
+            NodeKind::WindowComp { .. } => "Window Perform COMP",
+            NodeKind::BaseComp { .. } => "Base COMP",
         }
     }
 
     pub fn input_pins(&self) -> Vec<PinSpec> {
         match self {
-            NodeKind::Noise { .. } | NodeKind::Ramp { .. } | NodeKind::Webcam { .. } => vec![],
+            NodeKind::ConstantTop { .. }
+            | NodeKind::CircleTop { .. }
+            | NodeKind::TextTop { .. }
+            | NodeKind::MovieFileIn { .. }
+            | NodeKind::Noise { .. }
+            | NodeKind::Ramp { .. }
+            | NodeKind::Webcam { .. } => vec![],
+
             NodeKind::Transform { .. }
             | NodeKind::Level { .. }
+            | NodeKind::HsvAdjust { .. }
+            | NodeKind::ChromaKey { .. }
+            | NodeKind::MirrorTop { .. }
             | NodeKind::Blur { .. }
             | NodeKind::Edge { .. }
             | NodeKind::Feedback { .. }
+            | NodeKind::CacheTop { .. }
             | NodeKind::Out { .. } => vec![PinSpec {
                 name: "in",
                 family: PinFamily::Top,
             }],
-            NodeKind::Composite { .. } => vec![
-                PinSpec {
-                    name: "a",
-                    family: PinFamily::Top,
-                },
-                PinSpec {
-                    name: "b",
-                    family: PinFamily::Top,
-                },
+
+            NodeKind::Composite { .. } | NodeKind::LookupTop { .. } => vec![
+                PinSpec { name: "a", family: PinFamily::Top },
+                PinSpec { name: "b", family: PinFamily::Top },
             ],
             NodeKind::Displace { .. } => vec![
-                PinSpec {
-                    name: "src",
-                    family: PinFamily::Top,
-                },
-                PinSpec {
-                    name: "disp",
-                    family: PinFamily::Top,
-                },
+                PinSpec { name: "src", family: PinFamily::Top },
+                PinSpec { name: "disp", family: PinFamily::Top },
             ],
-            NodeKind::CustomShader { .. } => vec![
-                PinSpec {
-                    name: "in0",
-                    family: PinFamily::Top,
-                },
-                PinSpec {
-                    name: "in1",
-                    family: PinFamily::Top,
-                },
+            NodeKind::CustomShader { .. } | NodeKind::ComputeShader { .. } => vec![
+                PinSpec { name: "in0", family: PinFamily::Top },
+                PinSpec { name: "in1", family: PinFamily::Top },
+            ],
+            NodeKind::RenderTop { .. } => vec![
+                PinSpec { name: "geo", family: PinFamily::Comp },
+                PinSpec { name: "cam", family: PinFamily::Sop },
+                PinSpec { name: "light", family: PinFamily::Sop },
             ],
 
-            NodeKind::AudioIn { .. }
+            // CHOPs
+            NodeKind::ConstantChop { .. }
+            | NodeKind::AudioIn { .. }
             | NodeKind::Lfo { .. }
             | NodeKind::ChopNoise { .. }
+            | NodeKind::TimelineChop { .. }
+            | NodeKind::MouseChop
             | NodeKind::Midi { .. }
             | NodeKind::Osc { .. } => vec![],
-            NodeKind::Math { .. } | NodeKind::Lag { .. } => vec![PinSpec {
+            NodeKind::Math { .. }
+            | NodeKind::Lag { .. }
+            | NodeKind::TriggerChop { .. }
+            | NodeKind::SpeedChop { .. }
+            | NodeKind::TrailChop { .. } => vec![PinSpec {
                 name: "in",
                 family: PinFamily::Chop,
             }],
+            NodeKind::MergeChop => vec![
+                PinSpec { name: "a", family: PinFamily::Chop },
+                PinSpec { name: "b", family: PinFamily::Chop },
+            ],
 
-            NodeKind::SdfPrimitive { .. }
+            // SOPs
+            NodeKind::GridSop { .. }
+            | NodeKind::SphereSop { .. }
+            | NodeKind::BoxSop { .. }
+            | NodeKind::TorusSop { .. }
+            | NodeKind::SdfPrimitive { .. }
             | NodeKind::MeshGen { .. }
             | NodeKind::Camera { .. }
             | NodeKind::Light { .. } => vec![],
-            NodeKind::SdfCombine { .. } => vec![
-                PinSpec {
-                    name: "a",
-                    family: PinFamily::Sop,
-                },
-                PinSpec {
-                    name: "b",
-                    family: PinFamily::Sop,
-                },
+            NodeKind::TransformSop { .. } | NodeKind::NoiseSop { .. } => vec![PinSpec {
+                name: "in",
+                family: PinFamily::Sop,
+            }],
+            NodeKind::MergeSop | NodeKind::SdfCombine { .. } => vec![
+                PinSpec { name: "a", family: PinFamily::Sop },
+                PinSpec { name: "b", family: PinFamily::Sop },
             ],
             NodeKind::RaymarchRender { .. } => vec![
-                PinSpec {
-                    name: "scene",
-                    family: PinFamily::Sop,
-                },
-                PinSpec {
-                    name: "cam",
-                    family: PinFamily::Sop,
-                },
-                PinSpec {
-                    name: "light",
-                    family: PinFamily::Sop,
-                },
+                PinSpec { name: "scene", family: PinFamily::Sop },
+                PinSpec { name: "cam", family: PinFamily::Sop },
+                PinSpec { name: "light", family: PinFamily::Sop },
             ],
 
+            // MATs
+            NodeKind::PbrMat { .. } | NodeKind::WireframeMat { .. } => vec![PinSpec {
+                name: "color_map",
+                family: PinFamily::Top,
+            }],
+
+            // DATs
             NodeKind::Table { .. } | NodeKind::Text { .. } => vec![],
-            NodeKind::JsonParser { .. } => vec![PinSpec {
-                name: "text",
+            NodeKind::JsonParser { .. } | NodeKind::EvaluateDat { .. } => vec![PinSpec {
+                name: "dat",
                 family: PinFamily::Dat,
             }],
-            NodeKind::RhaiScript { .. } => vec![
-                PinSpec {
-                    name: "dat_in",
-                    family: PinFamily::Dat,
-                },
-                PinSpec {
-                    name: "chop_in",
-                    family: PinFamily::Chop,
-                },
+            NodeKind::RhaiScript { .. } | NodeKind::ExecuteDat { .. } => vec![
+                PinSpec { name: "dat_in", family: PinFamily::Dat },
+                PinSpec { name: "chop_in", family: PinFamily::Chop },
             ],
+
+            // COMPs
+            NodeKind::GeometryComp { .. } => vec![
+                PinSpec { name: "sop", family: PinFamily::Sop },
+                PinSpec { name: "mat", family: PinFamily::Mat },
+            ],
+            NodeKind::WindowComp { .. } => vec![PinSpec {
+                name: "top",
+                family: PinFamily::Top,
+            }],
+            NodeKind::BaseComp { .. } => vec![],
         }
     }
 
     pub fn output_pins(&self) -> Vec<PinSpec> {
         match self {
-            NodeKind::Noise { .. }
+            NodeKind::ConstantTop { .. }
+            | NodeKind::CircleTop { .. }
+            | NodeKind::TextTop { .. }
+            | NodeKind::MovieFileIn { .. }
+            | NodeKind::Noise { .. }
             | NodeKind::Ramp { .. }
             | NodeKind::Transform { .. }
             | NodeKind::Composite { .. }
             | NodeKind::Displace { .. }
             | NodeKind::Level { .. }
+            | NodeKind::HsvAdjust { .. }
+            | NodeKind::ChromaKey { .. }
+            | NodeKind::LookupTop { .. }
+            | NodeKind::MirrorTop { .. }
             | NodeKind::Blur { .. }
             | NodeKind::Edge { .. }
             | NodeKind::Feedback { .. }
+            | NodeKind::CacheTop { .. }
             | NodeKind::Webcam { .. }
             | NodeKind::CustomShader { .. }
+            | NodeKind::ComputeShader { .. }
+            | NodeKind::RenderTop { .. }
             | NodeKind::Out { .. } => vec![PinSpec {
                 name: "out",
                 family: PinFamily::Top,
             }],
 
-            NodeKind::AudioIn { .. }
+            NodeKind::ConstantChop { .. }
+            | NodeKind::AudioIn { .. }
             | NodeKind::Lfo { .. }
             | NodeKind::Math { .. }
             | NodeKind::Lag { .. }
+            | NodeKind::TriggerChop { .. }
+            | NodeKind::SpeedChop { .. }
+            | NodeKind::TrailChop { .. }
+            | NodeKind::TimelineChop { .. }
+            | NodeKind::MouseChop
+            | NodeKind::MergeChop
             | NodeKind::ChopNoise { .. }
             | NodeKind::Midi { .. }
             | NodeKind::Osc { .. } => vec![PinSpec {
@@ -629,7 +876,14 @@ impl NodeKind {
                 family: PinFamily::Chop,
             }],
 
-            NodeKind::SdfPrimitive { .. }
+            NodeKind::GridSop { .. }
+            | NodeKind::SphereSop { .. }
+            | NodeKind::BoxSop { .. }
+            | NodeKind::TorusSop { .. }
+            | NodeKind::TransformSop { .. }
+            | NodeKind::NoiseSop { .. }
+            | NodeKind::MergeSop
+            | NodeKind::SdfPrimitive { .. }
             | NodeKind::SdfCombine { .. }
             | NodeKind::MeshGen { .. }
             | NodeKind::Camera { .. }
@@ -642,28 +896,35 @@ impl NodeKind {
                 family: PinFamily::Top,
             }],
 
-            NodeKind::Table { .. } | NodeKind::JsonParser { .. } | NodeKind::Text { .. } => {
-                vec![PinSpec {
-                    name: "out",
-                    family: PinFamily::Dat,
-                }]
-            }
-            NodeKind::RhaiScript { .. } => vec![
-                PinSpec {
-                    name: "dat_out",
-                    family: PinFamily::Dat,
-                },
-                PinSpec {
-                    name: "chop_out",
-                    family: PinFamily::Chop,
-                },
+            NodeKind::PbrMat { .. } | NodeKind::WireframeMat { .. } => vec![PinSpec {
+                name: "mat",
+                family: PinFamily::Mat,
+            }],
+
+            NodeKind::Table { .. }
+            | NodeKind::JsonParser { .. }
+            | NodeKind::Text { .. }
+            | NodeKind::EvaluateDat { .. } => vec![PinSpec {
+                name: "out",
+                family: PinFamily::Dat,
+            }],
+            NodeKind::RhaiScript { .. } | NodeKind::ExecuteDat { .. } => vec![
+                PinSpec { name: "dat_out", family: PinFamily::Dat },
+                PinSpec { name: "chop_out", family: PinFamily::Chop },
             ],
+
+            NodeKind::GeometryComp { .. }
+            | NodeKind::WindowComp { .. }
+            | NodeKind::BaseComp { .. } => vec![PinSpec {
+                name: "comp",
+                family: PinFamily::Comp,
+            }],
         }
     }
 
     pub fn default_custom_wgsl() -> String {
         r#"// Custom Live WGSL Fragment Shader
-// Uniforms: u.time, u.resolution, u.p0..u.p7, tex0, tex1
+// Uniforms: u.time, u.resolution, u.p0..u.p2, tex0, tex1
 
 @fragment
 fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
@@ -672,6 +933,26 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     let accent = vec3<f32>(wave, 0.4 + 0.4 * sin(u.time), 1.0 - wave);
     let col = mix(accent, base.rgb, step(0.01, dot(base.rgb, vec3<f32>(1.0))));
     return vec4<f32>(col, 1.0);
+}
+"#
+        .to_string()
+    }
+
+    pub fn default_compute_wgsl() -> String {
+        r#"// Custom Live WGSL Compute Shader
+// Writes directly to storage texture `out_tex` (rgba16float)
+
+@compute @workgroup_size(8, 8, 1)
+fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let dims = vec2<u32>(u.resolution);
+    if (gid.x >= dims.x || gid.y >= dims.y) { return; }
+    let uv = vec2<f32>(gid.xy) / max(u.resolution, vec2<f32>(1.0));
+    let p = (uv - 0.5) * 4.0;
+    let r = length(p);
+    let a = atan2(p.y, p.x);
+    let ring = 0.5 + 0.5 * sin(r * 8.0 - u.time * 3.0 + sin(a * 5.0 + u.time));
+    let col = vec3<f32>(ring * 0.3, ring * 0.85, 0.6 + 0.4 * cos(r * 4.0 - u.time));
+    textureStore(out_tex, vec2<i32>(gid.xy), vec4<f32>(col, 1.0));
 }
 "#
         .to_string()

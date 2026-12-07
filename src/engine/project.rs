@@ -28,6 +28,8 @@ pub enum PresetKind {
     FeedbackFluid,
     Raymarch3D,
     CustomWgslRhai,
+    PbrMesh3D,
+    ComputeKaleidoscope,
 }
 
 impl PresetKind {
@@ -36,6 +38,8 @@ impl PresetKind {
             PresetKind::FeedbackFluid => "Feedback Fluid (Audio-Reactive)",
             PresetKind::Raymarch3D => "3D SDF Raymarcher + LFO",
             PresetKind::CustomWgslRhai => "Live WGSL + Rhai Script",
+            PresetKind::PbrMesh3D => "3D PBR Mesh (SOP + MAT + COMP)",
+            PresetKind::ComputeKaleidoscope => "WGSL Compute + Kaleidoscope",
         }
     }
 }
@@ -353,6 +357,202 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
             snarl.connect(OutPinId { node: shader_s, output: 0 }, InPinId { node: comp_s, input: 0 });
             snarl.connect(OutPinId { node: edge_s, output: 0 }, InPinId { node: comp_s, input: 1 });
             snarl.connect(OutPinId { node: comp_s, output: 0 }, InPinId { node: out_s, input: 0 });
+        }
+
+        PresetKind::PbrMesh3D => {
+            let (speed_s, speed_id) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::SpeedChop {
+                    rate: 35.0,
+                    reset: false,
+                },
+                egui::pos2(-300.0, -180.0),
+            );
+            let _ = speed_s;
+
+            let (torus_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::TorusSop {
+                    major_radius: 1.0,
+                    minor_radius: 0.36,
+                    rings: 20,
+                    segments: 36,
+                },
+                egui::pos2(-280.0, 0.0),
+            );
+
+            let (noise_sop, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::NoiseSop {
+                    amplitude: 0.14,
+                    frequency: 3.5,
+                    speed: 2.0,
+                },
+                egui::pos2(-40.0, 0.0),
+            );
+
+            let (mat_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::PbrMat {
+                    base_color: [0.18, 0.82, 0.98, 1.0],
+                    metallic: 0.75,
+                    roughness: 0.22,
+                    emissive: [0.02, 0.08, 0.16],
+                },
+                egui::pos2(-40.0, 180.0),
+            );
+
+            let (geo_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::GeometryComp {
+                    translate: [0.0, 0.0, 0.0],
+                    rotate_deg: [25.0, 0.0, 0.0],
+                    scale: [1.0, 1.0, 1.0],
+                },
+                egui::pos2(220.0, 60.0),
+            );
+            snarl[geo_s].bindings.insert(
+                "ry".into(),
+                ParamBinding {
+                    source_node_id: speed_id,
+                    channel_index: 0,
+                    channel_name: "speed".into(),
+                    scale: 1.0,
+                    offset: 0.0,
+                },
+            );
+
+            let (cam_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Camera {
+                    position: [0.0, 1.6, 3.8],
+                    target: [0.0, 0.0, 0.0],
+                    fov_deg: 48.0,
+                },
+                egui::pos2(220.0, -140.0),
+            );
+
+            let (render_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::RenderTop {
+                    ambient: 0.18,
+                    exposure: 1.2,
+                },
+                egui::pos2(480.0, 0.0),
+            );
+
+            let (out_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Out {
+                    fullscreen_monitor: false,
+                    share_spout_ndi: false,
+                },
+                egui::pos2(740.0, 0.0),
+            );
+
+            snarl.connect(OutPinId { node: torus_s, output: 0 }, InPinId { node: noise_sop, input: 0 });
+            snarl.connect(OutPinId { node: noise_sop, output: 0 }, InPinId { node: geo_s, input: 0 });
+            snarl.connect(OutPinId { node: mat_s, output: 0 }, InPinId { node: geo_s, input: 1 });
+            snarl.connect(OutPinId { node: geo_s, output: 0 }, InPinId { node: render_s, input: 0 });
+            snarl.connect(OutPinId { node: cam_s, output: 0 }, InPinId { node: render_s, input: 1 });
+            snarl.connect(OutPinId { node: render_s, output: 0 }, InPinId { node: out_s, input: 0 });
+        }
+
+        PresetKind::ComputeKaleidoscope => {
+            let (lfo_s, lfo_id) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Lfo {
+                    waveform: LfoWaveform::Sine,
+                    frequency: 0.25,
+                    amplitude: 45.0,
+                    offset: 0.0,
+                    phase: 0.0,
+                },
+                egui::pos2(-280.0, -140.0),
+            );
+            let (trail_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::TrailChop { length: 96 },
+                egui::pos2(-20.0, -140.0),
+            );
+
+            let (comp_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::ComputeShader {
+                    wgsl_code: NodeKind::default_compute_wgsl(),
+                },
+                egui::pos2(-20.0, 40.0),
+            );
+
+            let (mir_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::MirrorTop {
+                    segments: 8,
+                    angle_deg: 0.0,
+                    zoom: 1.1,
+                },
+                egui::pos2(240.0, 40.0),
+            );
+            snarl[mir_s].bindings.insert(
+                "angle".into(),
+                ParamBinding {
+                    source_node_id: lfo_id,
+                    channel_index: 0,
+                    channel_name: "lfo".into(),
+                    scale: 1.0,
+                    offset: 0.0,
+                },
+            );
+
+            let (txt_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::TextTop {
+                    text: "PRISM".into(),
+                    scale: 5.0,
+                    pos: [0.35, 0.45],
+                    color: [1.0, 1.0, 1.0, 0.9],
+                },
+                egui::pos2(240.0, 220.0),
+            );
+
+            let (over_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Composite {
+                    mode: BlendMode::Add,
+                    opacity: 0.75,
+                },
+                egui::pos2(500.0, 80.0),
+            );
+
+            let (out_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Out {
+                    fullscreen_monitor: false,
+                    share_spout_ndi: false,
+                },
+                egui::pos2(740.0, 80.0),
+            );
+
+            snarl.connect(OutPinId { node: lfo_s, output: 0 }, InPinId { node: trail_s, input: 0 });
+            snarl.connect(OutPinId { node: comp_s, output: 0 }, InPinId { node: mir_s, input: 0 });
+            snarl.connect(OutPinId { node: mir_s, output: 0 }, InPinId { node: over_s, input: 0 });
+            snarl.connect(OutPinId { node: txt_s, output: 0 }, InPinId { node: over_s, input: 1 });
+            snarl.connect(OutPinId { node: over_s, output: 0 }, InPinId { node: out_s, input: 0 });
         }
     }
 

@@ -93,6 +93,52 @@ pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
 
     let bindings = &mut node.bindings;
     match &mut node.kind {
+        NodeKind::ConstantTop { color } => {
+            ui.color_edit_button_rgba_unmultiplied(color);
+        }
+        NodeKind::CircleTop {
+            center,
+            radius,
+            softness,
+            fill,
+            bg,
+        } => {
+            bound_slider(ui, "Center X", "cx", &mut center[0], 0.0..=1.0, bindings);
+            bound_slider(ui, "Center Y", "cy", &mut center[1], 0.0..=1.0, bindings);
+            bound_slider(ui, "Radius", "radius", radius, 0.01..=1.0, bindings);
+            bound_slider(ui, "Softness", "softness", softness, 0.001..=0.5, bindings);
+            ui.horizontal(|ui| {
+                ui.label("Fill:");
+                ui.color_edit_button_rgba_unmultiplied(fill);
+                ui.label("BG:");
+                ui.color_edit_button_rgba_unmultiplied(bg);
+            });
+        }
+        NodeKind::TextTop {
+            text,
+            scale,
+            pos,
+            color,
+        } => {
+            ui.text_edit_singleline(text);
+            ui.add(egui::Slider::new(scale, 1.0..=12.0).text("Scale"));
+            ui.add(egui::Slider::new(&mut pos[0], 0.0..=0.9).text("Pos X"));
+            ui.add(egui::Slider::new(&mut pos[1], 0.0..=0.9).text("Pos Y"));
+            ui.color_edit_button_rgba_unmultiplied(color);
+        }
+        NodeKind::MovieFileIn { path } => {
+            ui.horizontal(|ui| {
+                ui.text_edit_singleline(path);
+                if ui.button("Browse...").clicked() {
+                    if let Some(p) = rfd::FileDialog::new()
+                        .add_filter("Images", &["png", "jpg", "jpeg", "bmp", "tga"])
+                        .pick_file()
+                    {
+                        *path = p.display().to_string();
+                    }
+                }
+            });
+        }
         NodeKind::Noise {
             scale,
             speed,
@@ -158,6 +204,36 @@ pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
             bound_slider(ui, "Gamma", "gamma", gamma, 0.1..=3.0, bindings);
             bound_slider(ui, "Saturation", "saturation", saturation, 0.0..=3.0, bindings);
         }
+        NodeKind::HsvAdjust {
+            hue_shift,
+            saturation,
+            value,
+        } => {
+            bound_slider(ui, "Hue Shift", "hue", hue_shift, -1.0..=1.0, bindings);
+            bound_slider(ui, "Saturation", "saturation", saturation, 0.0..=2.0, bindings);
+            bound_slider(ui, "Value", "value", value, 0.0..=2.0, bindings);
+        }
+        NodeKind::ChromaKey {
+            key_color,
+            tolerance,
+            softness,
+        } => {
+            ui.color_edit_button_rgb(key_color);
+            bound_slider(ui, "Tolerance", "tolerance", tolerance, 0.0..=1.0, bindings);
+            bound_slider(ui, "Softness", "softness", softness, 0.001..=0.5, bindings);
+        }
+        NodeKind::LookupTop { strength } => {
+            bound_slider(ui, "Strength", "strength", strength, 0.0..=1.0, bindings);
+        }
+        NodeKind::MirrorTop {
+            segments,
+            angle_deg,
+            zoom,
+        } => {
+            ui.add(egui::Slider::new(segments, 1..=24).text("Segments"));
+            bound_slider(ui, "Angle", "angle", angle_deg, -180.0..=180.0, bindings);
+            bound_slider(ui, "Zoom", "zoom", zoom, 0.2..=4.0, bindings);
+        }
         NodeKind::Blur { radius, passes } => {
             bound_slider(ui, "Radius", "radius", radius, 0.0..=12.0, bindings);
             ui.add(egui::Slider::new(passes, 1..=4).text("Passes"));
@@ -173,6 +249,13 @@ pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
             bound_slider(ui, "Decay", "decay", decay, 0.0..=0.999, bindings);
             ui.checkbox(reset, "Reset Feedback");
         }
+        NodeKind::CacheTop {
+            max_frames,
+            delay_frames,
+        } => {
+            ui.add(egui::Slider::new(max_frames, 1..=60).text("Buffer Frames"));
+            ui.add(egui::Slider::new(delay_frames, 0..=59).text("Delay Frames"));
+        }
         NodeKind::Webcam {
             device_index,
             active,
@@ -180,8 +263,8 @@ pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
             ui.checkbox(active, "Active");
             ui.add(egui::DragValue::new(device_index).prefix("Device #"));
         }
-        NodeKind::CustomShader { wgsl_code } => {
-            ui.label("Live WGSL Fragment Shader:");
+        NodeKind::CustomShader { wgsl_code } | NodeKind::ComputeShader { wgsl_code } => {
+            ui.label("Live WGSL Shader:");
             if let Some(err) = engine.shaders.shader_errors.get(&node.id) {
                 ui.group(|ui| {
                     ui.colored_label(Color32::from_rgb(248, 113, 113), "Naga Compiler Error:");
@@ -199,6 +282,10 @@ pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
                 );
             });
         }
+        NodeKind::RenderTop { ambient, exposure } => {
+            bound_slider(ui, "Ambient", "ambient", ambient, 0.0..=1.0, bindings);
+            bound_slider(ui, "Exposure", "exposure", exposure, 0.1..=4.0, bindings);
+        }
         NodeKind::Out {
             fullscreen_monitor,
             share_spout_ndi,
@@ -214,6 +301,17 @@ pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
         }
 
         // CHOPs
+        NodeKind::ConstantChop { channels } => {
+            for (i, (name, val)) in channels.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(name).desired_width(60.0));
+                    bound_slider(ui, "", &format!("c{i}"), val, -10.0..=10.0, bindings);
+                });
+            }
+            if ui.button("+ Add Channel").clicked() {
+                channels.push((format!("c{}", channels.len()), 0.0));
+            }
+        }
         NodeKind::AudioIn {
             gain,
             beat_threshold,
@@ -270,6 +368,34 @@ pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
             bound_slider(ui, "Attack (s)", "attack", attack, 0.005..=2.0, bindings);
             bound_slider(ui, "Release (s)", "release", release, 0.005..=2.0, bindings);
         }
+        NodeKind::TriggerChop {
+            threshold,
+            attack,
+            decay,
+            sustain,
+            release,
+            manual_trigger,
+        } => {
+            *manual_trigger = ui.button("⚡ Trigger Pulse").is_pointer_button_down_on();
+            bound_slider(ui, "Threshold", "threshold", threshold, 0.0..=2.0, bindings);
+            bound_slider(ui, "Attack", "attack", attack, 0.005..=2.0, bindings);
+            bound_slider(ui, "Decay", "decay", decay, 0.005..=2.0, bindings);
+            bound_slider(ui, "Sustain", "sustain", sustain, 0.0..=1.0, bindings);
+            bound_slider(ui, "Release", "release", release, 0.005..=2.0, bindings);
+        }
+        NodeKind::SpeedChop { rate, reset } => {
+            bound_slider(ui, "Rate", "rate", rate, -10.0..=10.0, bindings);
+            *reset = ui.button("Reset Integrator").clicked();
+        }
+        NodeKind::TrailChop { length } => {
+            ui.add(egui::Slider::new(length, 16..=256).text("History Samples"));
+        }
+        NodeKind::TimelineChop { bpm } => {
+            bound_slider(ui, "BPM", "bpm", bpm, 20.0..=240.0, bindings);
+        }
+        NodeKind::MouseChop | NodeKind::MergeChop | NodeKind::MergeSop => {
+            ui.weak("No parameters.");
+        }
         NodeKind::ChopNoise {
             frequency,
             amplitude,
@@ -295,7 +421,62 @@ pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
             });
         }
 
-        // SOP / SDF
+        // SOPs
+        NodeKind::GridSop { size, rows, cols } => {
+            bound_slider(ui, "Size X", "sx", &mut size[0], 0.2..=10.0, bindings);
+            bound_slider(ui, "Size Y", "sy", &mut size[1], 0.2..=10.0, bindings);
+            ui.add(egui::Slider::new(rows, 2..=64).text("Rows"));
+            ui.add(egui::Slider::new(cols, 2..=64).text("Cols"));
+        }
+        NodeKind::SphereSop {
+            radius,
+            rings,
+            segments,
+        } => {
+            bound_slider(ui, "Radius", "radius", radius, 0.1..=4.0, bindings);
+            ui.add(egui::Slider::new(rings, 4..=48).text("Rings"));
+            ui.add(egui::Slider::new(segments, 6..=64).text("Segments"));
+        }
+        NodeKind::BoxSop { size } => {
+            bound_slider(ui, "Size X", "sx", &mut size[0], 0.1..=5.0, bindings);
+            bound_slider(ui, "Size Y", "sy", &mut size[1], 0.1..=5.0, bindings);
+            bound_slider(ui, "Size Z", "sz", &mut size[2], 0.1..=5.0, bindings);
+        }
+        NodeKind::TorusSop {
+            major_radius,
+            minor_radius,
+            rings,
+            segments,
+        } => {
+            bound_slider(ui, "Major R", "major", major_radius, 0.2..=3.0, bindings);
+            bound_slider(ui, "Minor R", "minor", minor_radius, 0.05..=1.5, bindings);
+            ui.add(egui::Slider::new(rings, 6..=48).text("Rings"));
+            ui.add(egui::Slider::new(segments, 6..=48).text("Segments"));
+        }
+        NodeKind::TransformSop {
+            translate,
+            rotate_deg,
+            scale,
+        } => {
+            bound_slider(ui, "TX", "tx", &mut translate[0], -5.0..=5.0, bindings);
+            bound_slider(ui, "TY", "ty", &mut translate[1], -5.0..=5.0, bindings);
+            bound_slider(ui, "TZ", "tz", &mut translate[2], -5.0..=5.0, bindings);
+            bound_slider(ui, "RX", "rx", &mut rotate_deg[0], -180.0..=180.0, bindings);
+            bound_slider(ui, "RY", "ry", &mut rotate_deg[1], -180.0..=180.0, bindings);
+            bound_slider(ui, "RZ", "rz", &mut rotate_deg[2], -180.0..=180.0, bindings);
+            bound_slider(ui, "SX", "sx", &mut scale[0], 0.1..=4.0, bindings);
+            bound_slider(ui, "SY", "sy", &mut scale[1], 0.1..=4.0, bindings);
+            bound_slider(ui, "SZ", "sz", &mut scale[2], 0.1..=4.0, bindings);
+        }
+        NodeKind::NoiseSop {
+            amplitude,
+            frequency,
+            speed,
+        } => {
+            bound_slider(ui, "Amplitude", "amplitude", amplitude, 0.0..=2.0, bindings);
+            bound_slider(ui, "Frequency", "frequency", frequency, 0.2..=12.0, bindings);
+            bound_slider(ui, "Speed", "speed", speed, -5.0..=5.0, bindings);
+        }
         NodeKind::SdfPrimitive {
             shape,
             position,
@@ -378,6 +559,26 @@ pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
             bound_slider(ui, "Glow", "glow", glow, 0.0..=2.0, bindings);
         }
 
+        // MATs
+        NodeKind::PbrMat {
+            base_color,
+            metallic,
+            roughness,
+            emissive,
+        } => {
+            ui.color_edit_button_rgba_unmultiplied(base_color);
+            bound_slider(ui, "Metallic", "metallic", metallic, 0.0..=1.0, bindings);
+            bound_slider(ui, "Roughness", "roughness", roughness, 0.05..=1.0, bindings);
+            ui.horizontal(|ui| {
+                ui.label("Emissive:");
+                ui.color_edit_button_rgb(emissive);
+            });
+        }
+        NodeKind::WireframeMat { color, shininess } => {
+            ui.color_edit_button_rgba_unmultiplied(color);
+            bound_slider(ui, "Shininess", "shininess", shininess, 1.0..=128.0, bindings);
+        }
+
         // DATs
         NodeKind::Table { rows } => {
             for (r_idx, row) in rows.iter_mut().enumerate() {
@@ -415,7 +616,7 @@ pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
                     .desired_rows(8),
             );
         }
-        NodeKind::RhaiScript { script } => {
+        NodeKind::RhaiScript { script } | NodeKind::ExecuteDat { script, .. } => {
             if let Some(err) = engine.dat_rt.errors.get(&node.id) {
                 ui.colored_label(Color32::from_rgb(248, 113, 113), err);
             }
@@ -425,6 +626,39 @@ pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
                     .desired_width(f32::INFINITY)
                     .desired_rows(8),
             );
+        }
+        NodeKind::EvaluateDat { expression } => {
+            ui.text_edit_singleline(expression);
+        }
+
+        // COMPs
+        NodeKind::GeometryComp {
+            translate,
+            rotate_deg,
+            scale,
+        } => {
+            bound_slider(ui, "TX", "tx", &mut translate[0], -5.0..=5.0, bindings);
+            bound_slider(ui, "TY", "ty", &mut translate[1], -5.0..=5.0, bindings);
+            bound_slider(ui, "TZ", "tz", &mut translate[2], -5.0..=5.0, bindings);
+            bound_slider(ui, "RX", "rx", &mut rotate_deg[0], -180.0..=180.0, bindings);
+            bound_slider(ui, "RY", "ry", &mut rotate_deg[1], -180.0..=180.0, bindings);
+            bound_slider(ui, "RZ", "rz", &mut rotate_deg[2], -180.0..=180.0, bindings);
+            bound_slider(ui, "SX", "sx", &mut scale[0], 0.1..=4.0, bindings);
+            bound_slider(ui, "SY", "sy", &mut scale[1], 0.1..=4.0, bindings);
+            bound_slider(ui, "SZ", "sz", &mut scale[2], 0.1..=4.0, bindings);
+        }
+        NodeKind::WindowComp {
+            title,
+            borderless,
+            perform_mode,
+        } => {
+            ui.text_edit_singleline(title);
+            ui.checkbox(borderless, "Borderless");
+            ui.checkbox(perform_mode, "Perform Mode");
+        }
+        NodeKind::BaseComp { label, notes } => {
+            ui.text_edit_singleline(label);
+            ui.text_edit_multiline(notes);
         }
     }
 }

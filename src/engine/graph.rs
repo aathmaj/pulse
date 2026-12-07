@@ -3,7 +3,8 @@ use crate::engine::sharing::TextureShareBridge;
 use crate::engine::texture_pool::{PooledTexture, TransientTexturePool};
 use crate::nodes::chop::{evaluate_chop_node, ChopData, ChopRuntime};
 use crate::nodes::dat::{evaluate_dat_node, DatData, DatRuntime};
-use crate::nodes::sop::{evaluate_sop_node, RaymarchRenderer, SopData};
+use crate::nodes::mat::{evaluate_mat_node, MatData};
+use crate::nodes::sop::{evaluate_sop_node, MeshData, MeshRenderer, RaymarchRenderer, SopData};
 use crate::nodes::top::{render_top_node, WebcamUploadCache};
 use crate::nodes::{NodeData, NodeKind};
 use egui_snarl::{NodeId as SnarlNodeId, Snarl};
@@ -17,10 +18,20 @@ pub struct WireEdge {
     pub to_pin: usize,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct CompData {
+    pub mesh: MeshData,
+    pub mat: MatData,
+    pub translate: [f32; 3],
+    pub rotate_deg: [f32; 3],
+    pub scale: [f32; 3],
+}
+
 pub struct GraphEngine {
     pub pool: TransientTexturePool,
     pub shaders: ShaderCache,
     pub raymarcher: RaymarchRenderer,
+    pub mesh_renderer: MeshRenderer,
     pub chop_rt: ChopRuntime,
     pub dat_rt: DatRuntime,
     pub webcams: WebcamUploadCache,
@@ -29,7 +40,9 @@ pub struct GraphEngine {
     pub top_outputs: HashMap<u64, PooledTexture>,
     pub chop_outputs: HashMap<u64, ChopData>,
     pub sop_outputs: HashMap<u64, SopData>,
+    pub mat_outputs: HashMap<u64, MatData>,
     pub dat_outputs: HashMap<u64, DatData>,
+    pub comp_outputs: HashMap<u64, CompData>,
     pub out_texture: Option<PooledTexture>,
 
     pub dirty_nodes: HashSet<u64>,
@@ -42,10 +55,12 @@ impl GraphEngine {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         let pool = TransientTexturePool::new(device, queue);
         let raymarcher = RaymarchRenderer::new(device, pool.format);
+        let mesh_renderer = MeshRenderer::new(device, pool.format);
         Self {
             pool,
             shaders: ShaderCache::new(),
             raymarcher,
+            mesh_renderer,
             chop_rt: ChopRuntime::new(),
             dat_rt: DatRuntime::new(),
             webcams: WebcamUploadCache::new(),
@@ -53,7 +68,9 @@ impl GraphEngine {
             top_outputs: HashMap::new(),
             chop_outputs: HashMap::new(),
             sop_outputs: HashMap::new(),
+            mat_outputs: HashMap::new(),
             dat_outputs: HashMap::new(),
+            comp_outputs: HashMap::new(),
             out_texture: None,
             dirty_nodes: HashSet::new(),
             last_eval_ms: 0.0,
@@ -79,22 +96,19 @@ impl GraphEngine {
         let t0 = std::time::Instant::now();
         self.pool.begin_frame();
         self.chop_rt.poll_io();
+        self.chop_rt.frame_count = self.chop_rt.frame_count.wrapping_add(1);
         self.top_outputs.clear();
         self.out_texture = None;
         self.cycle_warning = None;
 
-        // Build petgraph StableDiGraph
         let mut pg = StableDiGraph::<SnarlNodeId, WireEdge>::new();
         let mut snarl_to_pg: HashMap<SnarlNodeId, NodeIndex> = HashMap::new();
-        let mut id_to_snarl: HashMap<u64, SnarlNodeId> = HashMap::new();
 
-        for (sid, data) in snarl.node_ids() {
+        for (sid, _) in snarl.node_ids() {
             let idx = pg.add_node(sid);
             snarl_to_pg.insert(sid, idx);
-            id_to_snarl.insert(data.id, sid);
         }
 
-        // Map (to_snarl_id, to_pin) -> (from_node_u64, from_pin)
         let mut incoming_map: HashMap<(u64, usize), (u64, usize)> = HashMap::new();
 
         for (out_pin, in_pin) in snarl.wires() {
@@ -102,7 +116,6 @@ impl GraphEngine {
             let to_node = &snarl[in_pin.node];
             incoming_map.insert((to_node.id, in_pin.input), (from_node.id, out_pin.output));
 
-            // Break cycles at Feedback nodes: edges INTO Feedback are evaluated at end-of-frame
             if matches!(to_node.kind, NodeKind::Feedback { .. }) {
                 continue;
             }
@@ -122,7 +135,6 @@ impl GraphEngine {
             }
         }
 
-        // Also add CHOP parameter binding dependencies if they don't create cycles
         let order: Vec<SnarlNodeId> = match toposort(&pg, None) {
             Ok(indices) => indices.into_iter().map(|idx| pg[idx]).collect(),
             Err(_) => {
@@ -143,7 +155,6 @@ impl GraphEngine {
         for sid in &order {
             let node = &snarl[*sid];
 
-            // Resolve CHOP parameter bindings
             let mut resolved_params: HashMap<String, f32> = HashMap::new();
             for (param_name, binding) in &node.bindings {
                 if let Some(chop) = self.chop_outputs.get(&binding.source_node_id) {
@@ -165,15 +176,25 @@ impl GraphEngine {
 
             match &node.kind {
                 // CHOPs
-                NodeKind::AudioIn { .. }
+                NodeKind::ConstantChop { .. }
+                | NodeKind::AudioIn { .. }
                 | NodeKind::Lfo { .. }
                 | NodeKind::Math { .. }
                 | NodeKind::Lag { .. }
+                | NodeKind::TriggerChop { .. }
+                | NodeKind::SpeedChop { .. }
+                | NodeKind::TrailChop { .. }
+                | NodeKind::TimelineChop { .. }
+                | NodeKind::MouseChop
+                | NodeKind::MergeChop
                 | NodeKind::ChopNoise { .. }
                 | NodeKind::Midi { .. }
                 | NodeKind::Osc { .. } => {
                     let in_chop = incoming_map
                         .get(&(node.id, 0))
+                        .and_then(|(src_id, _)| self.chop_outputs.get(src_id));
+                    let in_chop2 = incoming_map
+                        .get(&(node.id, 1))
                         .and_then(|(src_id, _)| self.chop_outputs.get(src_id));
                     let out = evaluate_chop_node(
                         &mut self.chop_rt,
@@ -183,6 +204,7 @@ impl GraphEngine {
                         time,
                         dt,
                         in_chop,
+                        in_chop2,
                         &resolved_params,
                     );
                     self.chop_outputs.insert(node.id, out);
@@ -192,7 +214,9 @@ impl GraphEngine {
                 NodeKind::Table { .. }
                 | NodeKind::JsonParser { .. }
                 | NodeKind::Text { .. }
-                | NodeKind::RhaiScript { .. } => {
+                | NodeKind::RhaiScript { .. }
+                | NodeKind::ExecuteDat { .. }
+                | NodeKind::EvaluateDat { .. } => {
                     let dat_in = incoming_map
                         .get(&(node.id, 0))
                         .and_then(|(src_id, _)| self.dat_outputs.get(src_id));
@@ -211,8 +235,74 @@ impl GraphEngine {
                     self.dat_outputs.insert(node.id, out);
                 }
 
+                // MATs
+                NodeKind::PbrMat { .. } | NodeKind::WireframeMat { .. } => {
+                    let map_id = incoming_map.get(&(node.id, 0)).map(|(id, _)| *id);
+                    let mat = evaluate_mat_node(&node.kind, map_id, &resolved_params);
+                    self.mat_outputs.insert(node.id, mat);
+                }
+
+                // COMPs
+                NodeKind::GeometryComp {
+                    translate,
+                    rotate_deg,
+                    scale,
+                } => {
+                    let sop_mesh = incoming_map
+                        .get(&(node.id, 0))
+                        .and_then(|(id, _)| self.sop_outputs.get(id))
+                        .map(|s| s.mesh.clone())
+                        .unwrap_or_else(|| SopData::default().mesh);
+                    let mat = incoming_map
+                        .get(&(node.id, 1))
+                        .and_then(|(id, _)| self.mat_outputs.get(id))
+                        .cloned()
+                        .unwrap_or_default();
+                    let t = [
+                        resolved_params.get("tx").copied().unwrap_or(translate[0]),
+                        resolved_params.get("ty").copied().unwrap_or(translate[1]),
+                        resolved_params.get("tz").copied().unwrap_or(translate[2]),
+                    ];
+                    let r = [
+                        resolved_params.get("rx").copied().unwrap_or(rotate_deg[0]),
+                        resolved_params.get("ry").copied().unwrap_or(rotate_deg[1]),
+                        resolved_params.get("rz").copied().unwrap_or(rotate_deg[2]),
+                    ];
+                    let s = [
+                        resolved_params.get("sx").copied().unwrap_or(scale[0]),
+                        resolved_params.get("sy").copied().unwrap_or(scale[1]),
+                        resolved_params.get("sz").copied().unwrap_or(scale[2]),
+                    ];
+                    self.comp_outputs.insert(
+                        node.id,
+                        CompData {
+                            mesh: sop_mesh,
+                            mat,
+                            translate: t,
+                            rotate_deg: r,
+                            scale: s,
+                        },
+                    );
+                }
+                NodeKind::WindowComp { .. } => {
+                    if let Some(tex) = incoming_map
+                        .get(&(node.id, 0))
+                        .and_then(|(id, _)| self.top_outputs.get(id))
+                    {
+                        self.out_texture = Some(tex.clone());
+                    }
+                }
+                NodeKind::BaseComp { .. } => {}
+
                 // SOP / SDF
-                NodeKind::SdfPrimitive { .. }
+                NodeKind::GridSop { .. }
+                | NodeKind::SphereSop { .. }
+                | NodeKind::BoxSop { .. }
+                | NodeKind::TorusSop { .. }
+                | NodeKind::TransformSop { .. }
+                | NodeKind::NoiseSop { .. }
+                | NodeKind::MergeSop
+                | NodeKind::SdfPrimitive { .. }
                 | NodeKind::SdfCombine { .. }
                 | NodeKind::MeshGen { .. }
                 | NodeKind::Camera { .. }
@@ -257,6 +347,42 @@ impl GraphEngine {
                         *max_steps,
                         amb,
                         gl,
+                    );
+                    self.top_outputs.insert(node.id, tex);
+                }
+
+                NodeKind::RenderTop { ambient, exposure } => {
+                    let default_comp = CompData {
+                        mesh: SopData::default().mesh,
+                        mat: MatData::default(),
+                        translate: [0.0, 0.0, 0.0],
+                        rotate_deg: [0.0, time * 25.0, 0.0],
+                        scale: [1.0, 1.0, 1.0],
+                    };
+                    let comp = incoming_map
+                        .get(&(node.id, 0))
+                        .and_then(|(id, _)| self.comp_outputs.get(id))
+                        .unwrap_or(&default_comp);
+                    let cam = incoming_map
+                        .get(&(node.id, 1))
+                        .and_then(|(id, _)| self.sop_outputs.get(id));
+                    let light = incoming_map
+                        .get(&(node.id, 2))
+                        .and_then(|(id, _)| self.sop_outputs.get(id));
+                    let amb = resolved_params.get("ambient").copied().unwrap_or(*ambient);
+                    let exp = resolved_params.get("exposure").copied().unwrap_or(*exposure);
+                    let tex = self.mesh_renderer.render(
+                        device,
+                        &mut encoder,
+                        &mut self.pool,
+                        node.resolution,
+                        &comp.mesh,
+                        (comp.translate, comp.rotate_deg, comp.scale),
+                        &comp.mat,
+                        cam,
+                        light,
+                        amb,
+                        exp,
                     );
                     self.top_outputs.insert(node.id, tex);
                 }
@@ -314,7 +440,6 @@ impl GraphEngine {
             }
         }
 
-        // Now update Feedback nodes with the newly computed incoming textures
         for sid in feedback_nodes {
             let node = &snarl[sid];
             let in0 = incoming_map
