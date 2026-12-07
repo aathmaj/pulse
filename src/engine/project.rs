@@ -1,0 +1,364 @@
+use crate::nodes::{
+    BlendMode, LfoWaveform, NodeData, NodeKind, ParamBinding, SdfCombineOp, SdfShape,
+};
+use egui_snarl::{InPinId, OutPinId, Snarl};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectFile {
+    pub version: String,
+    pub next_node_id: u64,
+    pub snarl: Snarl<NodeData>,
+}
+
+impl ProjectFile {
+    pub fn save_to_path(&self, path: &Path) -> Result<(), String> {
+        let json = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        std::fs::write(path, json).map_err(|e| e.to_string())
+    }
+
+    pub fn load_from_path(path: &Path) -> Result<Self, String> {
+        let json = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        serde_json::from_str(&json).map_err(|e| e.to_string())
+    }
+}
+
+pub enum PresetKind {
+    FeedbackFluid,
+    Raymarch3D,
+    CustomWgslRhai,
+}
+
+impl PresetKind {
+    pub fn name(&self) -> &'static str {
+        match self {
+            PresetKind::FeedbackFluid => "Feedback Fluid (Audio-Reactive)",
+            PresetKind::Raymarch3D => "3D SDF Raymarcher + LFO",
+            PresetKind::CustomWgslRhai => "Live WGSL + Rhai Script",
+        }
+    }
+}
+
+fn alloc_node(
+    snarl: &mut Snarl<NodeData>,
+    next_id: &mut u64,
+    kind: NodeKind,
+    pos: egui::Pos2,
+) -> (egui_snarl::NodeId, u64) {
+    let id = *next_id;
+    *next_id += 1;
+    let sid = snarl.insert_node(pos, NodeData::new(id, kind));
+    (sid, id)
+}
+
+pub fn build_preset(preset: PresetKind) -> ProjectFile {
+    let mut snarl = Snarl::new();
+    let mut next_id = 1u64;
+
+    match preset {
+        PresetKind::FeedbackFluid => {
+            let (audio_s, audio_id) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::AudioIn {
+                    gain: 2.0,
+                    beat_threshold: 1.3,
+                    smoothing: 0.5,
+                },
+                egui::pos2(-320.0, -180.0),
+            );
+            let _ = audio_s;
+            let (lfo_s, lfo_id) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Lfo {
+                    waveform: LfoWaveform::Sine,
+                    frequency: 0.35,
+                    amplitude: 0.04,
+                    offset: 0.03,
+                    phase: 0.0,
+                },
+                egui::pos2(-320.0, 20.0),
+            );
+            let _ = lfo_s;
+
+            let (noise_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Noise {
+                    scale: 4.5,
+                    speed: 0.45,
+                    octaves: 5,
+                    seed: 1.0,
+                    monochrome: false,
+                },
+                egui::pos2(-60.0, -140.0),
+            );
+
+            let (ramp_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Ramp {
+                    angle: 35.0,
+                    phase: 0.0,
+                    color_a: [0.08, 0.25, 0.9, 1.0],
+                    color_b: [0.95, 0.2, 0.55, 1.0],
+                },
+                egui::pos2(-60.0, 60.0),
+            );
+
+            let (disp_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Displace {
+                    strength: [0.05, 0.05],
+                    midpoint: 0.5,
+                },
+                egui::pos2(200.0, -40.0),
+            );
+            snarl[disp_s].bindings.insert(
+                "sx".into(),
+                ParamBinding {
+                    source_node_id: lfo_id,
+                    channel_index: 0,
+                    channel_name: "lfo".into(),
+                    scale: 1.0,
+                    offset: 0.0,
+                },
+            );
+
+            let (fb_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Feedback {
+                    decay: 0.93,
+                    reset: false,
+                },
+                egui::pos2(460.0, 120.0),
+            );
+
+            let (xf_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Transform {
+                    translate: [0.0, 0.0],
+                    rotate_deg: 1.2,
+                    scale: [1.015, 1.015],
+                },
+                egui::pos2(700.0, 120.0),
+            );
+            snarl[xf_s].bindings.insert(
+                "rotate".into(),
+                ParamBinding {
+                    source_node_id: audio_id,
+                    channel_index: 1,
+                    channel_name: "bass".into(),
+                    scale: 6.0,
+                    offset: 0.4,
+                },
+            );
+
+            let (comp_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Composite {
+                    mode: BlendMode::Screen,
+                    opacity: 0.78,
+                },
+                egui::pos2(460.0, -60.0),
+            );
+
+            let (lvl_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Level {
+                    brightness: 0.0,
+                    contrast: 1.15,
+                    gamma: 1.05,
+                    saturation: 1.25,
+                },
+                egui::pos2(720.0, -60.0),
+            );
+
+            let (out_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Out {
+                    fullscreen_monitor: false,
+                    share_spout_ndi: false,
+                },
+                egui::pos2(980.0, -60.0),
+            );
+
+            snarl.connect(OutPinId { node: ramp_s, output: 0 }, InPinId { node: disp_s, input: 0 });
+            snarl.connect(OutPinId { node: noise_s, output: 0 }, InPinId { node: disp_s, input: 1 });
+            snarl.connect(OutPinId { node: disp_s, output: 0 }, InPinId { node: comp_s, input: 0 });
+            snarl.connect(OutPinId { node: xf_s, output: 0 }, InPinId { node: comp_s, input: 1 });
+            snarl.connect(OutPinId { node: comp_s, output: 0 }, InPinId { node: fb_s, input: 0 });
+            snarl.connect(OutPinId { node: fb_s, output: 0 }, InPinId { node: xf_s, input: 0 });
+            snarl.connect(OutPinId { node: comp_s, output: 0 }, InPinId { node: lvl_s, input: 0 });
+            snarl.connect(OutPinId { node: lvl_s, output: 0 }, InPinId { node: out_s, input: 0 });
+        }
+
+        PresetKind::Raymarch3D => {
+            let (lfo_s, lfo_id) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Lfo {
+                    waveform: LfoWaveform::Sine,
+                    frequency: 0.6,
+                    amplitude: 1.1,
+                    offset: 0.0,
+                    phase: 0.0,
+                },
+                egui::pos2(-280.0, -180.0),
+            );
+            let _ = lfo_s;
+
+            let (prim_a, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::SdfPrimitive {
+                    shape: SdfShape::Torus,
+                    position: [0.0, 0.0, 0.0],
+                    size: [0.95, 0.65, 0.3],
+                    color: [0.2, 0.85, 0.95],
+                },
+                egui::pos2(-40.0, -140.0),
+            );
+
+            let (prim_b, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::SdfPrimitive {
+                    shape: SdfShape::Sphere,
+                    position: [0.0, 0.0, 0.0],
+                    size: [0.55, 0.55, 0.55],
+                    color: [0.98, 0.35, 0.65],
+                },
+                egui::pos2(-40.0, 40.0),
+            );
+            snarl[prim_b].bindings.insert(
+                "px".into(),
+                ParamBinding {
+                    source_node_id: lfo_id,
+                    channel_index: 0,
+                    channel_name: "lfo".into(),
+                    scale: 1.0,
+                    offset: 0.0,
+                },
+            );
+
+            let (comb_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::SdfCombine {
+                    op: SdfCombineOp::SmoothUnion,
+                    smooth_k: 0.45,
+                },
+                egui::pos2(220.0, -60.0),
+            );
+
+            let (cam_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Camera {
+                    position: [0.0, 1.4, 3.6],
+                    target: [0.0, 0.0, 0.0],
+                    fov_deg: 50.0,
+                },
+                egui::pos2(220.0, 120.0),
+            );
+
+            let (rm_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::RaymarchRender {
+                    max_steps: 72,
+                    ambient: 0.18,
+                    glow: 0.65,
+                },
+                egui::pos2(480.0, 0.0),
+            );
+
+            let (out_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Out {
+                    fullscreen_monitor: false,
+                    share_spout_ndi: false,
+                },
+                egui::pos2(740.0, 0.0),
+            );
+
+            snarl.connect(OutPinId { node: prim_a, output: 0 }, InPinId { node: comb_s, input: 0 });
+            snarl.connect(OutPinId { node: prim_b, output: 0 }, InPinId { node: comb_s, input: 1 });
+            snarl.connect(OutPinId { node: comb_s, output: 0 }, InPinId { node: rm_s, input: 0 });
+            snarl.connect(OutPinId { node: cam_s, output: 0 }, InPinId { node: rm_s, input: 1 });
+            snarl.connect(OutPinId { node: rm_s, output: 0 }, InPinId { node: out_s, input: 0 });
+        }
+
+        PresetKind::CustomWgslRhai => {
+            let (rhai_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::RhaiScript {
+                    script: "let pulse = (time * 2.0).sin() * 0.5 + 0.5;\npulse * 2.0 + 0.5".into(),
+                },
+                egui::pos2(-240.0, -100.0),
+            );
+            let _ = rhai_s;
+
+            let (shader_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::CustomShader {
+                    wgsl_code: NodeKind::default_custom_wgsl(),
+                },
+                egui::pos2(40.0, -40.0),
+            );
+
+            let (edge_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Edge {
+                    strength: 1.8,
+                    threshold: 0.05,
+                },
+                egui::pos2(300.0, 60.0),
+            );
+
+            let (comp_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Composite {
+                    mode: BlendMode::Add,
+                    opacity: 0.6,
+                },
+                egui::pos2(540.0, -40.0),
+            );
+
+            let (out_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Out {
+                    fullscreen_monitor: false,
+                    share_spout_ndi: false,
+                },
+                egui::pos2(780.0, -40.0),
+            );
+
+            snarl.connect(OutPinId { node: shader_s, output: 0 }, InPinId { node: edge_s, input: 0 });
+            snarl.connect(OutPinId { node: shader_s, output: 0 }, InPinId { node: comp_s, input: 0 });
+            snarl.connect(OutPinId { node: edge_s, output: 0 }, InPinId { node: comp_s, input: 1 });
+            snarl.connect(OutPinId { node: comp_s, output: 0 }, InPinId { node: out_s, input: 0 });
+        }
+    }
+
+    ProjectFile {
+        version: "0.1.0".to_string(),
+        next_node_id: next_id,
+        snarl,
+    }
+}

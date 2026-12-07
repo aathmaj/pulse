@@ -1,0 +1,430 @@
+use crate::engine::graph::GraphEngine;
+use crate::nodes::{
+    BlendMode, ChopDragPayload, LfoWaveform, MathOp, NodeData, NodeKind, ParamBinding, PinFamily,
+    SdfCombineOp, SdfShape,
+};
+use egui::{Color32, Ui};
+use std::collections::HashMap;
+
+fn bound_slider(
+    ui: &mut Ui,
+    label: &str,
+    param_key: &str,
+    val: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    bindings: &mut HashMap<String, ParamBinding>,
+) {
+    let (_, dropped) = ui.dnd_drop_zone::<ChopDragPayload, _>(egui::Frame::NONE, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(label);
+            ui.add(egui::Slider::new(val, range));
+            if bindings.contains_key(param_key) {
+                ui.colored_label(Color32::from_rgb(56, 189, 248), "[CHOP]");
+            }
+        });
+    });
+
+    if let Some(payload) = dropped {
+        bindings.insert(
+            param_key.to_string(),
+            ParamBinding {
+                source_node_id: payload.source_node_id,
+                channel_index: payload.channel_index,
+                channel_name: payload.channel_name.clone(),
+                scale: 1.0,
+                offset: 0.0,
+            },
+        );
+    }
+
+    if let Some(b) = bindings.get_mut(param_key) {
+        let mut remove = false;
+        ui.indent(param_key, |ui| {
+            ui.horizontal(|ui| {
+                ui.colored_label(
+                    Color32::from_rgb(56, 189, 248),
+                    format!("← #{} ({})", b.source_node_id, b.channel_name),
+                );
+                ui.label("scale:");
+                ui.add(egui::DragValue::new(&mut b.scale).speed(0.02));
+                ui.label("off:");
+                ui.add(egui::DragValue::new(&mut b.offset).speed(0.02));
+                if ui.small_button("✕").clicked() {
+                    remove = true;
+                }
+            });
+        });
+        if remove {
+            bindings.remove(param_key);
+        }
+    }
+}
+
+pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
+    ui.heading(format!("{} ({})", node.name, node.family().label()));
+    ui.label(format!("Node ID: #{}", node.id));
+    ui.separator();
+
+    ui.horizontal(|ui| {
+        ui.label("Name:");
+        ui.text_edit_singleline(&mut node.name);
+    });
+    ui.checkbox(&mut node.bypass, "Bypass");
+
+    if node.family() == PinFamily::Top
+        || matches!(node.kind, NodeKind::RaymarchRender { .. })
+    {
+        ui.horizontal(|ui| {
+            ui.label("Resolution:");
+            if ui.small_button("640×360").clicked() {
+                node.resolution = [640, 360];
+            }
+            if ui.small_button("1280×720").clicked() {
+                node.resolution = [1280, 720];
+            }
+            if ui.small_button("1920×1080").clicked() {
+                node.resolution = [1920, 1080];
+            }
+        });
+    }
+
+    ui.separator();
+    ui.label("Parameters (drag any CHOP channel onto a slider to bind):");
+
+    let bindings = &mut node.bindings;
+    match &mut node.kind {
+        NodeKind::Noise {
+            scale,
+            speed,
+            octaves,
+            seed,
+            monochrome,
+        } => {
+            bound_slider(ui, "Scale", "scale", scale, 0.2..=20.0, bindings);
+            bound_slider(ui, "Speed", "speed", speed, -5.0..=5.0, bindings);
+            ui.add(egui::Slider::new(octaves, 1..=8).text("Octaves"));
+            bound_slider(ui, "Seed", "seed", seed, 0.0..=100.0, bindings);
+            ui.checkbox(monochrome, "Monochrome");
+        }
+        NodeKind::Ramp {
+            angle,
+            phase,
+            color_a,
+            color_b,
+        } => {
+            bound_slider(ui, "Angle", "angle", angle, 0.0..=360.0, bindings);
+            bound_slider(ui, "Phase", "phase", phase, 0.0..=1.0, bindings);
+            ui.horizontal(|ui| {
+                ui.label("Color A:");
+                ui.color_edit_button_rgba_unmultiplied(color_a);
+                ui.label("Color B:");
+                ui.color_edit_button_rgba_unmultiplied(color_b);
+            });
+        }
+        NodeKind::Transform {
+            translate,
+            rotate_deg,
+            scale,
+        } => {
+            bound_slider(ui, "Translate X", "tx", &mut translate[0], -1.0..=1.0, bindings);
+            bound_slider(ui, "Translate Y", "ty", &mut translate[1], -1.0..=1.0, bindings);
+            bound_slider(ui, "Rotate", "rotate", rotate_deg, -180.0..=180.0, bindings);
+            bound_slider(ui, "Scale X", "sx", &mut scale[0], 0.1..=4.0, bindings);
+            bound_slider(ui, "Scale Y", "sy", &mut scale[1], 0.1..=4.0, bindings);
+        }
+        NodeKind::Composite { mode, opacity } => {
+            egui::ComboBox::from_label("Blend Mode")
+                .selected_text(mode.name())
+                .show_ui(ui, |ui| {
+                    for m in BlendMode::ALL {
+                        ui.selectable_value(mode, m, m.name());
+                    }
+                });
+            bound_slider(ui, "Opacity", "opacity", opacity, 0.0..=1.0, bindings);
+        }
+        NodeKind::Displace { strength, midpoint } => {
+            bound_slider(ui, "Strength X", "sx", &mut strength[0], -0.5..=0.5, bindings);
+            bound_slider(ui, "Strength Y", "sy", &mut strength[1], -0.5..=0.5, bindings);
+            bound_slider(ui, "Midpoint", "midpoint", midpoint, 0.0..=1.0, bindings);
+        }
+        NodeKind::Level {
+            brightness,
+            contrast,
+            gamma,
+            saturation,
+        } => {
+            bound_slider(ui, "Brightness", "brightness", brightness, -1.0..=1.0, bindings);
+            bound_slider(ui, "Contrast", "contrast", contrast, 0.0..=3.0, bindings);
+            bound_slider(ui, "Gamma", "gamma", gamma, 0.1..=3.0, bindings);
+            bound_slider(ui, "Saturation", "saturation", saturation, 0.0..=3.0, bindings);
+        }
+        NodeKind::Blur { radius, passes } => {
+            bound_slider(ui, "Radius", "radius", radius, 0.0..=12.0, bindings);
+            ui.add(egui::Slider::new(passes, 1..=4).text("Passes"));
+        }
+        NodeKind::Edge {
+            strength,
+            threshold,
+        } => {
+            bound_slider(ui, "Strength", "strength", strength, 0.0..=5.0, bindings);
+            bound_slider(ui, "Threshold", "threshold", threshold, 0.0..=0.5, bindings);
+        }
+        NodeKind::Feedback { decay, reset } => {
+            bound_slider(ui, "Decay", "decay", decay, 0.0..=0.999, bindings);
+            ui.checkbox(reset, "Reset Feedback");
+        }
+        NodeKind::Webcam {
+            device_index,
+            active,
+        } => {
+            ui.checkbox(active, "Active");
+            ui.add(egui::DragValue::new(device_index).prefix("Device #"));
+        }
+        NodeKind::CustomShader { wgsl_code } => {
+            ui.label("Live WGSL Fragment Shader:");
+            if let Some(err) = engine.shaders.shader_errors.get(&node.id) {
+                ui.group(|ui| {
+                    ui.colored_label(Color32::from_rgb(248, 113, 113), "Naga Compiler Error:");
+                    ui.monospace(err);
+                });
+            } else {
+                ui.colored_label(Color32::from_rgb(52, 211, 153), "WGSL Valid ✓");
+            }
+            egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+                ui.add(
+                    egui::TextEdit::multiline(wgsl_code)
+                        .code_editor()
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(14),
+                );
+            });
+        }
+        NodeKind::Out {
+            fullscreen_monitor,
+            share_spout_ndi,
+        } => {
+            ui.checkbox(fullscreen_monitor, "Borderless Second-Monitor Fullscreen");
+            ui.checkbox(share_spout_ndi, "Spout / Syphon / NDI Frame Share");
+            if *share_spout_ndi {
+                ui.label(format!(
+                    "Streaming beacon to {} ({} frames)",
+                    engine.sharing.target_addr, engine.sharing.frames_sent
+                ));
+            }
+        }
+
+        // CHOPs
+        NodeKind::AudioIn {
+            gain,
+            beat_threshold,
+            smoothing,
+        } => {
+            ui.label(format!("Device: {}", engine.chop_rt.audio.active_device_name));
+            bound_slider(ui, "Gain", "gain", gain, 0.1..=10.0, bindings);
+            bound_slider(ui, "Beat Thresh", "beat_threshold", beat_threshold, 1.0..=3.0, bindings);
+            bound_slider(ui, "Smoothing", "smoothing", smoothing, 0.0..=0.95, bindings);
+        }
+        NodeKind::Lfo {
+            waveform,
+            frequency,
+            amplitude,
+            offset,
+            phase,
+        } => {
+            egui::ComboBox::from_label("Waveform")
+                .selected_text(waveform.name())
+                .show_ui(ui, |ui| {
+                    for w in LfoWaveform::ALL {
+                        ui.selectable_value(waveform, w, w.name());
+                    }
+                });
+            bound_slider(ui, "Frequency", "frequency", frequency, 0.01..=20.0, bindings);
+            bound_slider(ui, "Amplitude", "amplitude", amplitude, -5.0..=5.0, bindings);
+            bound_slider(ui, "Offset", "offset", offset, -5.0..=5.0, bindings);
+            bound_slider(ui, "Phase", "phase", phase, 0.0..=1.0, bindings);
+        }
+        NodeKind::Math {
+            op,
+            value,
+            in_min,
+            in_max,
+            out_min,
+            out_max,
+        } => {
+            egui::ComboBox::from_label("Operation")
+                .selected_text(op.name())
+                .show_ui(ui, |ui| {
+                    for m in MathOp::ALL {
+                        ui.selectable_value(op, m, m.name());
+                    }
+                });
+            bound_slider(ui, "Value", "value", value, -10.0..=10.0, bindings);
+            if *op == MathOp::Remap {
+                ui.add(egui::DragValue::new(in_min).prefix("In Min: "));
+                ui.add(egui::DragValue::new(in_max).prefix("In Max: "));
+                ui.add(egui::DragValue::new(out_min).prefix("Out Min: "));
+                ui.add(egui::DragValue::new(out_max).prefix("Out Max: "));
+            }
+        }
+        NodeKind::Lag { attack, release } => {
+            bound_slider(ui, "Attack (s)", "attack", attack, 0.005..=2.0, bindings);
+            bound_slider(ui, "Release (s)", "release", release, 0.005..=2.0, bindings);
+        }
+        NodeKind::ChopNoise {
+            frequency,
+            amplitude,
+            seed,
+        } => {
+            bound_slider(ui, "Frequency", "frequency", frequency, 0.05..=15.0, bindings);
+            bound_slider(ui, "Amplitude", "amplitude", amplitude, 0.0..=5.0, bindings);
+            ui.add(egui::DragValue::new(seed).prefix("Seed: "));
+        }
+        NodeKind::Midi {
+            channel_filter,
+            cc_number,
+        } => {
+            ui.label(format!("MIDI Port: {}", engine.chop_rt.midi.port_name));
+            ui.add(egui::DragValue::new(channel_filter).range(0..=15).prefix("Channel: "));
+            ui.add(egui::DragValue::new(cc_number).range(0..=127).prefix("CC #: "));
+        }
+        NodeKind::Osc { port, address } => {
+            ui.add(egui::DragValue::new(port).prefix("UDP Port: "));
+            ui.horizontal(|ui| {
+                ui.label("Address:");
+                ui.text_edit_singleline(address);
+            });
+        }
+
+        // SOP / SDF
+        NodeKind::SdfPrimitive {
+            shape,
+            position,
+            size,
+            color,
+        } => {
+            egui::ComboBox::from_label("Shape")
+                .selected_text(shape.name())
+                .show_ui(ui, |ui| {
+                    for s in SdfShape::ALL {
+                        ui.selectable_value(shape, s, s.name());
+                    }
+                });
+            bound_slider(ui, "Pos X", "px", &mut position[0], -3.0..=3.0, bindings);
+            bound_slider(ui, "Pos Y", "py", &mut position[1], -3.0..=3.0, bindings);
+            bound_slider(ui, "Pos Z", "pz", &mut position[2], -3.0..=3.0, bindings);
+            bound_slider(ui, "Size X", "sx", &mut size[0], 0.05..=2.5, bindings);
+            bound_slider(ui, "Size Y", "sy", &mut size[1], 0.05..=2.5, bindings);
+            bound_slider(ui, "Size Z", "sz", &mut size[2], 0.05..=2.5, bindings);
+            ui.color_edit_button_rgb(color);
+        }
+        NodeKind::SdfCombine { op, smooth_k } => {
+            egui::ComboBox::from_label("CSG Op")
+                .selected_text(op.name())
+                .show_ui(ui, |ui| {
+                    for o in SdfCombineOp::ALL {
+                        ui.selectable_value(op, o, o.name());
+                    }
+                });
+            bound_slider(ui, "Smooth K", "smooth_k", smooth_k, 0.01..=1.5, bindings);
+        }
+        NodeKind::MeshGen {
+            subdivisions,
+            radius,
+            twist,
+            instance_count,
+        } => {
+            ui.add(egui::Slider::new(subdivisions, 4..=64).text("Subdivisions"));
+            bound_slider(ui, "Radius", "radius", radius, 0.2..=3.0, bindings);
+            bound_slider(ui, "Twist", "twist", twist, 0.0..=6.0, bindings);
+            ui.add(egui::Slider::new(instance_count, 1..=16).text("Instances"));
+        }
+        NodeKind::Camera {
+            position,
+            target,
+            fov_deg,
+        } => {
+            bound_slider(ui, "Cam X", "px", &mut position[0], -8.0..=8.0, bindings);
+            bound_slider(ui, "Cam Y", "py", &mut position[1], -8.0..=8.0, bindings);
+            bound_slider(ui, "Cam Z", "pz", &mut position[2], 0.5..=12.0, bindings);
+            bound_slider(ui, "FOV", "fov", fov_deg, 15.0..=110.0, bindings);
+            ui.horizontal(|ui| {
+                ui.label("Target:");
+                ui.add(egui::DragValue::new(&mut target[0]).speed(0.05));
+                ui.add(egui::DragValue::new(&mut target[1]).speed(0.05));
+                ui.add(egui::DragValue::new(&mut target[2]).speed(0.05));
+            });
+        }
+        NodeKind::Light {
+            direction,
+            color,
+            intensity,
+        } => {
+            ui.horizontal(|ui| {
+                ui.label("Dir:");
+                ui.add(egui::DragValue::new(&mut direction[0]).speed(0.05));
+                ui.add(egui::DragValue::new(&mut direction[1]).speed(0.05));
+                ui.add(egui::DragValue::new(&mut direction[2]).speed(0.05));
+            });
+            ui.color_edit_button_rgb(color);
+            bound_slider(ui, "Intensity", "intensity", intensity, 0.0..=4.0, bindings);
+        }
+        NodeKind::RaymarchRender {
+            max_steps,
+            ambient,
+            glow,
+        } => {
+            ui.add(egui::Slider::new(max_steps, 16..=128).text("Max Steps"));
+            bound_slider(ui, "Ambient", "ambient", ambient, 0.0..=1.0, bindings);
+            bound_slider(ui, "Glow", "glow", glow, 0.0..=2.0, bindings);
+        }
+
+        // DATs
+        NodeKind::Table { rows } => {
+            for (r_idx, row) in rows.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(format!("{r_idx}:"));
+                    for cell in row.iter_mut() {
+                        ui.add(egui::TextEdit::singleline(cell).desired_width(70.0));
+                    }
+                });
+            }
+            if ui.button("+ Add Row").clicked() {
+                rows.push(vec!["key".into(), "0.0".into()]);
+            }
+        }
+        NodeKind::JsonParser {
+            raw_json,
+            query_key,
+        } => {
+            ui.horizontal(|ui| {
+                ui.label("Query Key:");
+                ui.text_edit_singleline(query_key);
+            });
+            ui.add(
+                egui::TextEdit::multiline(raw_json)
+                    .code_editor()
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(6),
+            );
+        }
+        NodeKind::Text { content } => {
+            ui.add(
+                egui::TextEdit::multiline(content)
+                    .code_editor()
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(8),
+            );
+        }
+        NodeKind::RhaiScript { script } => {
+            if let Some(err) = engine.dat_rt.errors.get(&node.id) {
+                ui.colored_label(Color32::from_rgb(248, 113, 113), err);
+            }
+            ui.add(
+                egui::TextEdit::multiline(script)
+                    .code_editor()
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(8),
+            );
+        }
+    }
+}
