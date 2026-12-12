@@ -3,17 +3,17 @@ use eframe::egui_wgpu;
 use egui::{Color32, Key, ViewportBuilder, ViewportId};
 use egui_snarl::ui::{SnarlStyle, SnarlWidget};
 use egui_snarl::{NodeId, Snarl};
-use prism_studio::engine::graph::GraphEngine;
-use prism_studio::engine::project::{build_preset, PresetKind, ProjectFile};
-use prism_studio::nodes::{NodeData, NodeKind};
-use prism_studio::ui::canvas::{all_operator_catalog, PrismSnarlViewer};
-use prism_studio::ui::inspector::show_inspector;
-use prism_studio::ui::preview::TexturePreviewCallback;
+use pulse::engine::graph::GraphEngine;
+use pulse::engine::project::{build_preset, PresetKind, ProjectFile};
+use pulse::nodes::{NodeData, NodeKind};
+use pulse::ui::canvas::{all_operator_catalog, PrismSnarlViewer};
+use pulse::ui::inspector::show_inspector;
+use pulse::ui::preview::TexturePreviewCallback;
 use std::path::PathBuf;
 use std::time::Instant;
 
 #[derive(Parser, Debug)]
-#[command(name = "prism-studio", about = "GPU-accelerated real-time visual synthesis studio")]
+#[command(name = "pulse", about = "Pulse — GPU-accelerated real-time visual synthesis studio")]
 struct Cli {
     /// Run in standalone player mode without editor UI
     #[arg(long)]
@@ -65,7 +65,7 @@ impl PrismApp {
         let render_state = cc
             .wgpu_render_state
             .as_ref()
-            .expect("Prism Studio requires the eframe wgpu backend");
+            .expect("Pulse requires the eframe wgpu backend");
         let engine = GraphEngine::new(&render_state.device, &render_state.queue);
         let target_format = render_state.target_format;
 
@@ -198,9 +198,9 @@ impl eframe::App for PrismApp {
             let out_tex = self.engine.out_texture.clone();
             let fmt = self.target_format;
             ctx.show_viewport_immediate(
-                ViewportId::from_hash_of("prism_out_monitor"),
+                ViewportId::from_hash_of("pulse_out_monitor"),
                 ViewportBuilder::default()
-                    .with_title("Prism Out Monitor")
+                    .with_title("Pulse Out Monitor")
                     .with_decorations(false)
                     .with_inner_size([1280.0, 720.0]),
                 |vp_ui, _class| {
@@ -246,13 +246,13 @@ impl eframe::App for PrismApp {
         // Top Bar
         egui::Panel::top("top_bar").show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.strong("PRISM STUDIO");
+                ui.strong("PULSE");
                 ui.separator();
 
                 ui.menu_button("File", |ui| {
                     if ui.button("Open Patch (.json)...").clicked() {
                         if let Some(path) = rfd::FileDialog::new()
-                            .add_filter("Prism Patch", &["json"])
+                            .add_filter("Pulse Patch", &["json"])
                             .pick_file()
                         {
                             match ProjectFile::load_from_path(&path) {
@@ -267,7 +267,7 @@ impl eframe::App for PrismApp {
                     }
                     if ui.button("Save Patch (.json)...").clicked() {
                         if let Some(path) = rfd::FileDialog::new()
-                            .add_filter("Prism Patch", &["json"])
+                            .add_filter("Pulse Patch", &["json"])
                             .set_file_name("patch.json")
                             .save_file()
                         {
@@ -407,7 +407,7 @@ impl eframe::App for PrismApp {
                 selected_node: &mut self.selected_node,
                 next_node_id: &mut self.next_node_id,
             };
-            let snarl_id = ui.make_persistent_id("prism_snarl_canvas");
+            let snarl_id = ui.make_persistent_id("pulse_snarl_canvas");
             SnarlWidget::new()
                 .id(snarl_id)
                 .style(SnarlStyle::new())
@@ -475,9 +475,9 @@ fn main() -> eframe::Result<()> {
         viewport: ViewportBuilder::default()
             .with_inner_size([1560.0, 920.0])
             .with_title(if standalone {
-                "Prism Player"
+                "Pulse Player"
             } else {
-                "Prism Studio — Real-Time Visual Synthesis"
+                "Pulse — Real-Time Visual Synthesis"
             })
             .with_fullscreen(standalone && cli.fullscreen),
         renderer: eframe::Renderer::Wgpu,
@@ -486,7 +486,7 @@ fn main() -> eframe::Result<()> {
 
     let screenshot_path = cli.screenshot.clone();
     eframe::run_native(
-        "Prism Studio",
+        "Pulse",
         options,
         Box::new(move |cc| {
             Ok(Box::new(PrismApp::new(

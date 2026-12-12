@@ -30,7 +30,7 @@ pub fn all_operator_catalog() -> Vec<(&'static str, Vec<(&'static str, NodeKind)
             vec![
                 ("Constant", NodeKind::ConstantTop { color: [0.1, 0.4, 0.9, 1.0] }),
                 ("Circle", NodeKind::CircleTop { center: [0.5, 0.5], radius: 0.3, softness: 0.02, fill: [1.0, 1.0, 1.0, 1.0], bg: [0.0, 0.0, 0.0, 1.0] }),
-                ("Text", NodeKind::TextTop { text: "PRISM".into(), scale: 4.0, pos: [0.15, 0.4], color: [1.0, 1.0, 1.0, 1.0] }),
+                ("Text", NodeKind::TextTop { text: "PULSE".into(), scale: 4.0, pos: [0.15, 0.4], color: [1.0, 1.0, 1.0, 1.0] }),
                 ("Movie / Image File In", NodeKind::MovieFileIn { path: String::new() }),
                 ("Noise", NodeKind::Noise { scale: 4.0, speed: 0.4, octaves: 4, seed: 1.0, monochrome: false }),
                 ("Ramp", NodeKind::Ramp { angle: 0.0, phase: 0.0, color_a: [0.1, 0.2, 0.8, 1.0], color_b: [0.9, 0.3, 0.5, 1.0] }),
@@ -69,7 +69,7 @@ pub fn all_operator_catalog() -> Vec<(&'static str, Vec<(&'static str, NodeKind)
                 ("Merge", NodeKind::MergeChop),
                 ("Noise", NodeKind::ChopNoise { frequency: 1.0, amplitude: 1.0, seed: 1.0 }),
                 ("MIDI In", NodeKind::Midi { channel_filter: 0, cc_number: 1 }),
-                ("OSC In", NodeKind::Osc { port: 9000, address: "/prism/val".into() }),
+                ("OSC In", NodeKind::Osc { port: 9000, address: "/pulse/val".into() }),
             ],
         ),
         (
@@ -102,7 +102,7 @@ pub fn all_operator_catalog() -> Vec<(&'static str, Vec<(&'static str, NodeKind)
             vec![
                 ("Table", NodeKind::Table { rows: vec![vec!["key".into(), "val".into()], vec!["speed".into(), "1.0".into()]] }),
                 ("JSON Parser", NodeKind::JsonParser { raw_json: "{\"intensity\": 0.75}".into(), query_key: "intensity".into() }),
-                ("Text", NodeKind::Text { content: "Hello Prism".into() }),
+                ("Text", NodeKind::Text { content: "Hello Pulse".into() }),
                 ("Rhai Script", NodeKind::RhaiScript { script: "(time * 2.0).sin() * 0.5 + 0.5".into() }),
                 ("Execute DAT", NodeKind::ExecuteDat { script: "(time * 3.0).cos()".into(), on_beat: false }),
                 ("Evaluate DAT", NodeKind::EvaluateDat { expression: "text".into() }),

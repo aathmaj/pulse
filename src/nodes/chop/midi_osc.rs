@@ -29,7 +29,7 @@ impl MidiEngine {
         let mut port_name = "None".to_string();
 
         let conn = (|| -> Option<midir::MidiInputConnection<()>> {
-            let midi_in = midir::MidiInput::new("PrismStudio").ok()?;
+            let midi_in = midir::MidiInput::new("Pulse").ok()?;
             let ports = midi_in.ports();
             let port = ports.first()?;
             if let Ok(name) = midi_in.port_name(port) {
@@ -38,7 +38,7 @@ impl MidiEngine {
             midi_in
                 .connect(
                     port,
-                    "prism-midi",
+                    "pulse-midi",
                     move |_stamp, msg, _| {
                         if msg.len() >= 3 {
                             let status = msg[0] & 0xF0;

@@ -520,7 +520,7 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
                 &mut snarl,
                 &mut next_id,
                 NodeKind::TextTop {
-                    text: "PRISM".into(),
+                    text: "PULSE".into(),
                     scale: 5.0,
                     pos: [0.35, 0.45],
                     color: [1.0, 1.0, 1.0, 0.9],

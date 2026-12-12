@@ -1,12 +1,12 @@
-use prism_studio::engine::project::{build_preset, PresetKind, ProjectFile};
-use prism_studio::engine::shader::{validate_wgsl, COMPUTE_PREAMBLE, TOP_PREAMBLE};
-use prism_studio::nodes::chop::{evaluate_chop_node, ChopRuntime};
-use prism_studio::nodes::dat::{evaluate_dat_node, DatRuntime};
-use prism_studio::nodes::mat::evaluate_mat_node;
-use prism_studio::nodes::sop::evaluate_sop_node;
-use prism_studio::nodes::sop::shaders::{SHADER_PBR_3D, SHADER_RAYMARCH};
-use prism_studio::nodes::top::shaders::*;
-use prism_studio::nodes::{LfoWaveform, MathOp, NodeKind};
+use pulse::engine::project::{build_preset, PresetKind, ProjectFile};
+use pulse::engine::shader::{validate_wgsl, COMPUTE_PREAMBLE, TOP_PREAMBLE};
+use pulse::nodes::chop::{evaluate_chop_node, ChopRuntime};
+use pulse::nodes::dat::{evaluate_dat_node, DatRuntime};
+use pulse::nodes::mat::evaluate_mat_node;
+use pulse::nodes::sop::evaluate_sop_node;
+use pulse::nodes::sop::shaders::{SHADER_PBR_3D, SHADER_RAYMARCH};
+use pulse::nodes::top::shaders::*;
+use pulse::nodes::{LfoWaveform, MathOp, NodeKind};
 use std::collections::HashMap;
 
 #[test]

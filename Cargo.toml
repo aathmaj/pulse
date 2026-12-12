@@ -1,9 +1,9 @@
 [package]
-name = "prism-studio"
+name = "pulse"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Native GPU-accelerated real-time visual programming and multimedia synthesis studio in Rust"
+description = "Pulse — Native GPU-accelerated real-time visual programming and multimedia synthesis studio in Rust"
 keywords = ["wgpu", "egui", "visual-programming", "shaders", "creative-coding"]
 categories = ["graphics", "multimedia", "rendering"]
 
