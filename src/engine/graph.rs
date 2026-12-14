@@ -21,6 +21,7 @@ pub struct WireEdge {
 #[derive(Debug, Clone, Default)]
 pub struct CompData {
     pub mesh: MeshData,
+    pub instances: Vec<[f32; 4]>,
     pub mat: MatData,
     pub translate: [f32; 3],
     pub rotate_deg: [f32; 3],
@@ -178,6 +179,7 @@ impl GraphEngine {
                 // CHOPs
                 NodeKind::ConstantChop { .. }
                 | NodeKind::AudioIn { .. }
+                | NodeKind::AudioOutChop { .. }
                 | NodeKind::Lfo { .. }
                 | NodeKind::Math { .. }
                 | NodeKind::Lag { .. }
@@ -248,11 +250,15 @@ impl GraphEngine {
                     rotate_deg,
                     scale,
                 } => {
-                    let sop_mesh = incoming_map
+                    let sop_ref = incoming_map
                         .get(&(node.id, 0))
-                        .and_then(|(id, _)| self.sop_outputs.get(id))
+                        .and_then(|(id, _)| self.sop_outputs.get(id));
+                    let sop_mesh = sop_ref
                         .map(|s| s.mesh.clone())
                         .unwrap_or_else(|| SopData::default().mesh);
+                    let sop_instances = sop_ref
+                        .map(|s| s.instances.clone())
+                        .unwrap_or_else(|| vec![[0.0; 4]]);
                     let mat = incoming_map
                         .get(&(node.id, 1))
                         .and_then(|(id, _)| self.mat_outputs.get(id))
@@ -277,6 +283,7 @@ impl GraphEngine {
                         node.id,
                         CompData {
                             mesh: sop_mesh,
+                            instances: sop_instances,
                             mat,
                             translate: t,
                             rotate_deg: r,
@@ -302,6 +309,7 @@ impl GraphEngine {
                 | NodeKind::TransformSop { .. }
                 | NodeKind::NoiseSop { .. }
                 | NodeKind::MergeSop
+                | NodeKind::CopySop { .. }
                 | NodeKind::SdfPrimitive { .. }
                 | NodeKind::SdfCombine { .. }
                 | NodeKind::MeshGen { .. }
@@ -337,6 +345,7 @@ impl GraphEngine {
                     let gl = resolved_params.get("glow").copied().unwrap_or(*glow);
                     let tex = self.raymarcher.render(
                         device,
+                        queue,
                         &mut encoder,
                         &mut self.pool,
                         node.resolution,
@@ -354,6 +363,7 @@ impl GraphEngine {
                 NodeKind::RenderTop { ambient, exposure } => {
                     let default_comp = CompData {
                         mesh: SopData::default().mesh,
+                        instances: vec![[0.0; 4]],
                         mat: MatData::default(),
                         translate: [0.0, 0.0, 0.0],
                         rotate_deg: [0.0, time * 25.0, 0.0],
@@ -369,16 +379,23 @@ impl GraphEngine {
                     let light = incoming_map
                         .get(&(node.id, 2))
                         .and_then(|(id, _)| self.sop_outputs.get(id));
+                    let color_map = comp
+                        .mat
+                        .color_map_node_id
+                        .and_then(|cid| self.top_outputs.get(&cid));
                     let amb = resolved_params.get("ambient").copied().unwrap_or(*ambient);
                     let exp = resolved_params.get("exposure").copied().unwrap_or(*exposure);
                     let tex = self.mesh_renderer.render(
                         device,
+                        queue,
                         &mut encoder,
                         &mut self.pool,
                         node.resolution,
                         &comp.mesh,
+                        &comp.instances,
                         (comp.translate, comp.rotate_deg, comp.scale),
                         &comp.mat,
+                        color_map,
                         cam,
                         light,
                         amb,

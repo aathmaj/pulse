@@ -10,11 +10,12 @@ jobs:
   check-and-test:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
-      - name: Install Linux audio/window deps
+      - name: Install Linux audio/window/webcam deps
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update

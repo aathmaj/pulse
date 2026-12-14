@@ -44,6 +44,7 @@ impl Default for TriggerState {
 
 pub struct ChopRuntime {
     pub audio: audio::AudioEngine,
+    pub audio_out: audio::AudioOutEngine,
     pub midi: midi_osc::MidiEngine,
     pub osc_engines: HashMap<u16, midi_osc::OscEngine>,
     pub lag_state: HashMap<u64, Vec<f32>>,
@@ -58,6 +59,7 @@ impl ChopRuntime {
     pub fn new() -> Self {
         Self {
             audio: audio::AudioEngine::new(),
+            audio_out: audio::AudioOutEngine::new(),
             midi: midi_osc::MidiEngine::new(),
             osc_engines: HashMap::new(),
             lag_state: HashMap::new(),
@@ -122,6 +124,22 @@ pub fn evaluate_chop_node(
                     ("mid".into(), f.mid),
                     ("high".into(), f.high),
                     ("beat".into(), f.beat),
+                ],
+            }
+        }
+        NodeKind::AudioOutChop {
+            enabled,
+            base_freq,
+            gain,
+        } => {
+            let mod_val = input.map(|c| c.first_value()).unwrap_or(0.0);
+            let freq = (get_p("base_freq", *base_freq) + mod_val * 120.0).clamp(20.0, 4000.0);
+            let g = get_p("gain", *gain).clamp(0.0, 0.5);
+            rt.audio_out.set_params(*enabled, freq, g);
+            ChopData {
+                channels: vec![
+                    ("freq".into(), freq),
+                    ("gain".into(), if *enabled { g } else { 0.0 }),
                 ],
             }
         }

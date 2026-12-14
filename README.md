@@ -6,6 +6,18 @@ Pulse is an open-source counterpart to TouchDesigner built from the ground up wi
 
 ---
 
+## Demo Screenshots
+
+| **GPU-Instanced PBR 3D (`CopySop` + `PbrMat` + `Render3D`)** | **WGSL Compute + Kaleidoscope + Text + Trail Scope** |
+| :---: | :---: |
+| ![Pulse PBR Instancing](docs/screenshots/pulse_pbr.png) | ![Pulse Compute Kaleidoscope](docs/screenshots/pulse_compute.png) |
+
+| **Audio-Reactive Feedback Fluid** | **3D SDF Smooth-Union Raymarcher** |
+| :---: | :---: |
+| ![Pulse Fluid](docs/screenshots/pulse_fluid.png) | ![Pulse Raymarcher](docs/screenshots/pulse_raymarch.png) |
+
+---
+
 ## Highlights
 
 - **Infinite Zoom/Pan Node Canvas (`egui-snarl` + `egui_wgpu::CallbackTrait`)**:

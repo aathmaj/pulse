@@ -97,7 +97,7 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
                     seed: 1.0,
                     monochrome: false,
                 },
-                egui::pos2(-60.0, -140.0),
+                egui::pos2(-30.0, -210.0),
             );
 
             let (ramp_s, _) = alloc_node(
@@ -109,7 +109,7 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
                     color_a: [0.08, 0.25, 0.9, 1.0],
                     color_b: [0.95, 0.2, 0.55, 1.0],
                 },
-                egui::pos2(-60.0, 60.0),
+                egui::pos2(-30.0, 20.0),
             );
 
             let (disp_s, _) = alloc_node(
@@ -119,7 +119,7 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
                     strength: [0.05, 0.05],
                     midpoint: 0.5,
                 },
-                egui::pos2(200.0, -40.0),
+                egui::pos2(260.0, -80.0),
             );
             snarl[disp_s].bindings.insert(
                 "sx".into(),
@@ -139,7 +139,7 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
                     decay: 0.93,
                     reset: false,
                 },
-                egui::pos2(460.0, 120.0),
+                egui::pos2(550.0, 140.0),
             );
 
             let (xf_s, _) = alloc_node(
@@ -150,7 +150,7 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
                     rotate_deg: 1.2,
                     scale: [1.015, 1.015],
                 },
-                egui::pos2(700.0, 120.0),
+                egui::pos2(840.0, 140.0),
             );
             snarl[xf_s].bindings.insert(
                 "rotate".into(),
@@ -170,7 +170,7 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
                     mode: BlendMode::Screen,
                     opacity: 0.78,
                 },
-                egui::pos2(460.0, -60.0),
+                egui::pos2(550.0, -80.0),
             );
 
             let (lvl_s, _) = alloc_node(
@@ -182,7 +182,7 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
                     gamma: 1.05,
                     saturation: 1.25,
                 },
-                egui::pos2(720.0, -60.0),
+                egui::pos2(840.0, -80.0),
             );
 
             let (out_s, _) = alloc_node(
@@ -192,7 +192,7 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
                     fullscreen_monitor: false,
                     share_spout_ndi: false,
                 },
-                egui::pos2(980.0, -60.0),
+                egui::pos2(1130.0, -80.0),
             );
 
             snarl.connect(OutPinId { node: ramp_s, output: 0 }, InPinId { node: disp_s, input: 0 });
@@ -375,35 +375,59 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
                 &mut snarl,
                 &mut next_id,
                 NodeKind::TorusSop {
-                    major_radius: 1.0,
-                    minor_radius: 0.36,
-                    rings: 20,
-                    segments: 36,
+                    major_radius: 0.52,
+                    minor_radius: 0.18,
+                    rings: 18,
+                    segments: 28,
                 },
-                egui::pos2(-280.0, 0.0),
+                egui::pos2(-340.0, 0.0),
             );
 
             let (noise_sop, _) = alloc_node(
                 &mut snarl,
                 &mut next_id,
                 NodeKind::NoiseSop {
-                    amplitude: 0.14,
-                    frequency: 3.5,
+                    amplitude: 0.08,
+                    frequency: 4.0,
                     speed: 2.0,
                 },
-                egui::pos2(-40.0, 0.0),
+                egui::pos2(-120.0, 0.0),
+            );
+
+            let (copy_sop, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::CopySop {
+                    count: 10,
+                    radius: 1.45,
+                    height_step: 0.06,
+                    twist_deg: 28.0,
+                },
+                egui::pos2(100.0, 0.0),
+            );
+
+            let (ramp_mat, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Ramp {
+                    angle: 45.0,
+                    phase: 0.0,
+                    color_a: [0.15, 0.9, 1.0, 1.0],
+                    color_b: [0.95, 0.25, 0.75, 1.0],
+                },
+                egui::pos2(-120.0, 200.0),
             );
 
             let (mat_s, _) = alloc_node(
                 &mut snarl,
                 &mut next_id,
                 NodeKind::PbrMat {
-                    base_color: [0.18, 0.82, 0.98, 1.0],
-                    metallic: 0.75,
-                    roughness: 0.22,
-                    emissive: [0.02, 0.08, 0.16],
+                    base_color: [1.0, 1.0, 1.0, 1.0],
+                    metallic: 0.78,
+                    roughness: 0.2,
+                    emissive: [0.02, 0.06, 0.12],
                 },
-                egui::pos2(-40.0, 180.0),
+                egui::pos2(140.0, 200.0),
             );
 
             let (geo_s, _) = alloc_node(
@@ -411,10 +435,10 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
                 &mut next_id,
                 NodeKind::GeometryComp {
                     translate: [0.0, 0.0, 0.0],
-                    rotate_deg: [25.0, 0.0, 0.0],
+                    rotate_deg: [22.0, 0.0, 0.0],
                     scale: [1.0, 1.0, 1.0],
                 },
-                egui::pos2(220.0, 60.0),
+                egui::pos2(380.0, 80.0),
             );
             snarl[geo_s].bindings.insert(
                 "ry".into(),
@@ -431,21 +455,21 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
                 &mut snarl,
                 &mut next_id,
                 NodeKind::Camera {
-                    position: [0.0, 1.6, 3.8],
+                    position: [0.0, 2.0, 4.6],
                     target: [0.0, 0.0, 0.0],
                     fov_deg: 48.0,
                 },
-                egui::pos2(220.0, -140.0),
+                egui::pos2(380.0, -140.0),
             );
 
             let (render_s, _) = alloc_node(
                 &mut snarl,
                 &mut next_id,
                 NodeKind::RenderTop {
-                    ambient: 0.18,
-                    exposure: 1.2,
+                    ambient: 0.22,
+                    exposure: 1.25,
                 },
-                egui::pos2(480.0, 0.0),
+                egui::pos2(660.0, 0.0),
             );
 
             let (out_s, _) = alloc_node(
@@ -455,11 +479,13 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
                     fullscreen_monitor: false,
                     share_spout_ndi: false,
                 },
-                egui::pos2(740.0, 0.0),
+                egui::pos2(950.0, 0.0),
             );
 
             snarl.connect(OutPinId { node: torus_s, output: 0 }, InPinId { node: noise_sop, input: 0 });
-            snarl.connect(OutPinId { node: noise_sop, output: 0 }, InPinId { node: geo_s, input: 0 });
+            snarl.connect(OutPinId { node: noise_sop, output: 0 }, InPinId { node: copy_sop, input: 0 });
+            snarl.connect(OutPinId { node: copy_sop, output: 0 }, InPinId { node: geo_s, input: 0 });
+            snarl.connect(OutPinId { node: ramp_mat, output: 0 }, InPinId { node: mat_s, input: 0 });
             snarl.connect(OutPinId { node: mat_s, output: 0 }, InPinId { node: geo_s, input: 1 });
             snarl.connect(OutPinId { node: geo_s, output: 0 }, InPinId { node: render_s, input: 0 });
             snarl.connect(OutPinId { node: cam_s, output: 0 }, InPinId { node: render_s, input: 1 });
@@ -503,7 +529,7 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
                     angle_deg: 0.0,
                     zoom: 1.1,
                 },
-                egui::pos2(240.0, 40.0),
+                egui::pos2(280.0, 40.0),
             );
             snarl[mir_s].bindings.insert(
                 "angle".into(),
@@ -525,7 +551,7 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
                     pos: [0.35, 0.45],
                     color: [1.0, 1.0, 1.0, 0.9],
                 },
-                egui::pos2(240.0, 220.0),
+                egui::pos2(280.0, 250.0),
             );
 
             let (over_s, _) = alloc_node(
@@ -535,7 +561,7 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
                     mode: BlendMode::Add,
                     opacity: 0.75,
                 },
-                egui::pos2(500.0, 80.0),
+                egui::pos2(580.0, 80.0),
             );
 
             let (out_s, _) = alloc_node(
@@ -545,7 +571,7 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
                     fullscreen_monitor: false,
                     share_spout_ndi: false,
                 },
-                egui::pos2(740.0, 80.0),
+                egui::pos2(880.0, 80.0),
             );
 
             snarl.connect(OutPinId { node: lfo_s, output: 0 }, InPinId { node: trail_s, input: 0 });

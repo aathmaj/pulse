@@ -272,6 +272,11 @@ pub enum NodeKind {
     MovieFileIn {
         path: String,
     },
+    MovieFileOut {
+        output_dir: String,
+        recording: bool,
+        max_fps: u32,
+    },
     Noise {
         scale: f32,
         speed: f32,
@@ -366,6 +371,11 @@ pub enum NodeKind {
         beat_threshold: f32,
         smoothing: f32,
     },
+    AudioOutChop {
+        enabled: bool,
+        base_freq: f32,
+        gain: f32,
+    },
     Lfo {
         waveform: LfoWaveform,
         frequency: f32,
@@ -450,6 +460,12 @@ pub enum NodeKind {
         speed: f32,
     },
     MergeSop,
+    CopySop {
+        count: u32,
+        radius: f32,
+        height_step: f32,
+        twist_deg: f32,
+    },
     SdfPrimitive {
         shape: SdfShape,
         position: [f32; 3],
@@ -530,7 +546,13 @@ pub enum NodeKind {
     BaseComp {
         label: String,
         notes: String,
+        #[serde(default = "default_subnetwork")]
+        subnetwork: Box<egui_snarl::Snarl<NodeData>>,
     },
+}
+
+fn default_subnetwork() -> Box<egui_snarl::Snarl<NodeData>> {
+    Box::new(egui_snarl::Snarl::new())
 }
 
 /// Complete serializable state of a node in the graph.
@@ -577,6 +599,7 @@ impl NodeKind {
             | NodeKind::CircleTop { .. }
             | NodeKind::TextTop { .. }
             | NodeKind::MovieFileIn { .. }
+            | NodeKind::MovieFileOut { .. }
             | NodeKind::Noise { .. }
             | NodeKind::Ramp { .. }
             | NodeKind::Transform { .. }
@@ -599,6 +622,7 @@ impl NodeKind {
 
             NodeKind::ConstantChop { .. }
             | NodeKind::AudioIn { .. }
+            | NodeKind::AudioOutChop { .. }
             | NodeKind::Lfo { .. }
             | NodeKind::Math { .. }
             | NodeKind::Lag { .. }
@@ -619,6 +643,7 @@ impl NodeKind {
             | NodeKind::TransformSop { .. }
             | NodeKind::NoiseSop { .. }
             | NodeKind::MergeSop
+            | NodeKind::CopySop { .. }
             | NodeKind::SdfPrimitive { .. }
             | NodeKind::SdfCombine { .. }
             | NodeKind::MeshGen { .. }
@@ -647,6 +672,7 @@ impl NodeKind {
             NodeKind::CircleTop { .. } => "Circle TOP",
             NodeKind::TextTop { .. } => "Text TOP",
             NodeKind::MovieFileIn { .. } => "Movie/Image In TOP",
+            NodeKind::MovieFileOut { .. } => "Movie/Seq Out TOP",
             NodeKind::Noise { .. } => "Noise TOP",
             NodeKind::Ramp { .. } => "Ramp TOP",
             NodeKind::Transform { .. } => "Transform TOP",
@@ -669,6 +695,7 @@ impl NodeKind {
 
             NodeKind::ConstantChop { .. } => "Constant CHOP",
             NodeKind::AudioIn { .. } => "Audio In CHOP",
+            NodeKind::AudioOutChop { .. } => "Audio Out CHOP",
             NodeKind::Lfo { .. } => "LFO CHOP",
             NodeKind::Math { .. } => "Math CHOP",
             NodeKind::Lag { .. } => "Lag CHOP",
@@ -689,6 +716,7 @@ impl NodeKind {
             NodeKind::TransformSop { .. } => "Transform SOP",
             NodeKind::NoiseSop { .. } => "Noise SOP",
             NodeKind::MergeSop => "Merge SOP",
+            NodeKind::CopySop { .. } => "Copy / Instance SOP",
             NodeKind::SdfPrimitive { .. } => "SDF Primitive",
             NodeKind::SdfCombine { .. } => "SDF Combine",
             NodeKind::MeshGen { .. } => "Mesh Gen SOP",
@@ -718,6 +746,7 @@ impl NodeKind {
             | NodeKind::CircleTop { .. }
             | NodeKind::TextTop { .. }
             | NodeKind::MovieFileIn { .. }
+            | NodeKind::MovieFileOut { .. }
             | NodeKind::Noise { .. }
             | NodeKind::Ramp { .. }
             | NodeKind::Webcam { .. } => vec![],
@@ -757,6 +786,7 @@ impl NodeKind {
             // CHOPs
             NodeKind::ConstantChop { .. }
             | NodeKind::AudioIn { .. }
+            | NodeKind::AudioOutChop { .. }
             | NodeKind::Lfo { .. }
             | NodeKind::ChopNoise { .. }
             | NodeKind::TimelineChop { .. }
@@ -785,7 +815,9 @@ impl NodeKind {
             | NodeKind::MeshGen { .. }
             | NodeKind::Camera { .. }
             | NodeKind::Light { .. } => vec![],
-            NodeKind::TransformSop { .. } | NodeKind::NoiseSop { .. } => vec![PinSpec {
+            NodeKind::TransformSop { .. }
+            | NodeKind::NoiseSop { .. }
+            | NodeKind::CopySop { .. } => vec![PinSpec {
                 name: "in",
                 family: PinFamily::Sop,
             }],
@@ -835,6 +867,7 @@ impl NodeKind {
             | NodeKind::CircleTop { .. }
             | NodeKind::TextTop { .. }
             | NodeKind::MovieFileIn { .. }
+            | NodeKind::MovieFileOut { .. }
             | NodeKind::Noise { .. }
             | NodeKind::Ramp { .. }
             | NodeKind::Transform { .. }
@@ -860,6 +893,7 @@ impl NodeKind {
 
             NodeKind::ConstantChop { .. }
             | NodeKind::AudioIn { .. }
+            | NodeKind::AudioOutChop { .. }
             | NodeKind::Lfo { .. }
             | NodeKind::Math { .. }
             | NodeKind::Lag { .. }
@@ -883,6 +917,7 @@ impl NodeKind {
             | NodeKind::TransformSop { .. }
             | NodeKind::NoiseSop { .. }
             | NodeKind::MergeSop
+            | NodeKind::CopySop { .. }
             | NodeKind::SdfPrimitive { .. }
             | NodeKind::SdfCombine { .. }
             | NodeKind::MeshGen { .. }

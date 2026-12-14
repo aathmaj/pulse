@@ -12,6 +12,7 @@ pub struct PrismSnarlViewer<'a> {
     pub target_format: wgpu::TextureFormat,
     pub selected_node: &'a mut Option<NodeId>,
     pub next_node_id: &'a mut u64,
+    pub enter_subnetwork: &'a mut Option<NodeId>,
 }
 
 impl<'a> PrismSnarlViewer<'a> {
@@ -32,6 +33,7 @@ pub fn all_operator_catalog() -> Vec<(&'static str, Vec<(&'static str, NodeKind)
                 ("Circle", NodeKind::CircleTop { center: [0.5, 0.5], radius: 0.3, softness: 0.02, fill: [1.0, 1.0, 1.0, 1.0], bg: [0.0, 0.0, 0.0, 1.0] }),
                 ("Text", NodeKind::TextTop { text: "PULSE".into(), scale: 4.0, pos: [0.15, 0.4], color: [1.0, 1.0, 1.0, 1.0] }),
                 ("Movie / Image File In", NodeKind::MovieFileIn { path: String::new() }),
+                ("Movie / Seq Out", NodeKind::MovieFileOut { output_dir: String::new(), recording: false, max_fps: 30 }),
                 ("Noise", NodeKind::Noise { scale: 4.0, speed: 0.4, octaves: 4, seed: 1.0, monochrome: false }),
                 ("Ramp", NodeKind::Ramp { angle: 0.0, phase: 0.0, color_a: [0.1, 0.2, 0.8, 1.0], color_b: [0.9, 0.3, 0.5, 1.0] }),
                 ("Transform", NodeKind::Transform { translate: [0.0, 0.0], rotate_deg: 0.0, scale: [1.0, 1.0] }),
@@ -58,6 +60,7 @@ pub fn all_operator_catalog() -> Vec<(&'static str, Vec<(&'static str, NodeKind)
             vec![
                 ("Constant", NodeKind::ConstantChop { channels: vec![("c0".into(), 1.0), ("c1".into(), 0.5)] }),
                 ("Audio In (FFT + Beat)", NodeKind::AudioIn { gain: 2.0, beat_threshold: 1.3, smoothing: 0.5 }),
+                ("Audio Out (Synth)", NodeKind::AudioOutChop { enabled: false, base_freq: 220.0, gain: 0.15 }),
                 ("LFO", NodeKind::Lfo { waveform: LfoWaveform::Sine, frequency: 1.0, amplitude: 1.0, offset: 0.0, phase: 0.0 }),
                 ("Math", NodeKind::Math { op: MathOp::Multiply, value: 1.0, in_min: 0.0, in_max: 1.0, out_min: 0.0, out_max: 1.0 }),
                 ("Lag / Filter", NodeKind::Lag { attack: 0.1, release: 0.25 }),
@@ -82,6 +85,7 @@ pub fn all_operator_catalog() -> Vec<(&'static str, Vec<(&'static str, NodeKind)
                 ("Transform SOP", NodeKind::TransformSop { translate: [0.0, 0.0, 0.0], rotate_deg: [0.0, 0.0, 0.0], scale: [1.0, 1.0, 1.0] }),
                 ("Noise SOP", NodeKind::NoiseSop { amplitude: 0.2, frequency: 3.0, speed: 1.5 }),
                 ("Merge SOP", NodeKind::MergeSop),
+                ("Copy / Instance SOP", NodeKind::CopySop { count: 8, radius: 1.5, height_step: 0.0, twist_deg: 25.0 }),
                 ("SDF Primitive", NodeKind::SdfPrimitive { shape: SdfShape::Sphere, position: [0.0, 0.0, 0.0], size: [0.7, 0.7, 0.7], color: [0.3, 0.85, 1.0] }),
                 ("SDF Combine", NodeKind::SdfCombine { op: SdfCombineOp::SmoothUnion, smooth_k: 0.35 }),
                 ("Mesh Gen (Instanced)", NodeKind::MeshGen { subdivisions: 16, radius: 1.1, twist: 2.0, instance_count: 8 }),
@@ -113,7 +117,7 @@ pub fn all_operator_catalog() -> Vec<(&'static str, Vec<(&'static str, NodeKind)
             vec![
                 ("Geometry COMP", NodeKind::GeometryComp { translate: [0.0, 0.0, 0.0], rotate_deg: [0.0, 0.0, 0.0], scale: [1.0, 1.0, 1.0] }),
                 ("Window Perform COMP", NodeKind::WindowComp { title: "Perform".into(), borderless: true, perform_mode: false }),
-                ("Base COMP", NodeKind::BaseComp { label: "Subnetwork".into(), notes: "Organize operators".into() }),
+                ("Base COMP", NodeKind::BaseComp { label: "Subnetwork".into(), notes: "Double-click or click Enter to open".into(), subnetwork: Box::new(Snarl::new()) }),
             ],
         ),
     ]
@@ -210,9 +214,9 @@ impl<'a> SnarlViewer<NodeData> for PrismSnarlViewer<'a> {
             *self.selected_node = Some(node_id);
         }
 
-        // Inline TOP / Raymarch / Render3D live GPU preview
+        // Inline TOP / Raymarch / Render3D live GPU preview (16:9)
         if let Some(tex) = self.engine.top_outputs.get(&uid) {
-            let (rect, resp) = ui.allocate_exact_size(egui::vec2(160.0, 90.0), egui::Sense::click());
+            let (rect, resp) = ui.allocate_exact_size(egui::vec2(176.0, 99.0), egui::Sense::click());
             if resp.clicked() {
                 *self.selected_node = Some(node_id);
             }
@@ -220,6 +224,13 @@ impl<'a> SnarlViewer<NodeData> for PrismSnarlViewer<'a> {
                 rect,
                 TexturePreviewCallback::from_pooled(uid, tex, self.target_format),
             ));
+        }
+
+        // BaseCOMP Sub-Network Dive Button
+        if let NodeKind::BaseComp { label, .. } = &node.kind {
+            if ui.button(format!("↳ Enter {label}")).clicked() {
+                *self.enter_subnetwork = Some(node_id);
+            }
         }
 
         // Inline Trail Scope waveform if TrailChop

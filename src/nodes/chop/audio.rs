@@ -1,7 +1,10 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use ringbuf::{traits::*, HeapRb};
 use rustfft::{num_complex::Complex, FftPlanner};
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicBool, AtomicU32, Ordering},
+    Arc,
+};
 
 const FFT_SIZE: usize = 512;
 
@@ -152,5 +155,84 @@ impl AudioEngine {
             let val: f32 = (b0..(b0 + 4).min(FFT_SIZE / 2)).map(&mag).sum::<f32>() / 4.0;
             self.features.spectrum[i] = self.features.spectrum[i] * 0.7 + val * 0.3;
         }
+    }
+}
+
+/// Lock-free real-time audio synthesizer output stream (`cpal`).
+pub struct AudioOutEngine {
+    _stream: Option<cpal::Stream>,
+    enabled: Arc<AtomicBool>,
+    freq_bits: Arc<AtomicU32>,
+    gain_bits: Arc<AtomicU32>,
+    pub device_name: String,
+}
+
+impl AudioOutEngine {
+    pub fn new() -> Self {
+        let enabled = Arc::new(AtomicBool::new(false));
+        let freq_bits = Arc::new(AtomicU32::new(220.0f32.to_bits()));
+        let gain_bits = Arc::new(AtomicU32::new(0.15f32.to_bits()));
+
+        let en_c = enabled.clone();
+        let fr_c = freq_bits.clone();
+        let gn_c = gain_bits.clone();
+        let mut device_name = "None".to_string();
+
+        let stream = (|| -> Option<cpal::Stream> {
+            let host = cpal::default_host();
+            let device = host.default_output_device()?;
+            if let Ok(name) = device.name() {
+                device_name = name;
+            }
+            let config = device.default_output_config().ok()?;
+            let sr = config.sample_rate().0 as f32;
+            let channels = config.channels() as usize;
+            let mut phase = 0.0f32;
+            let err_fn = |err| log::warn!("Audio output stream error: {err}");
+
+            let stream = match config.sample_format() {
+                cpal::SampleFormat::F32 => device.build_output_stream(
+                    &config.into(),
+                    move |data: &mut [f32], _| {
+                        let on = en_c.load(Ordering::Relaxed);
+                        let freq = f32::from_bits(fr_c.load(Ordering::Relaxed)).clamp(20.0, 4000.0);
+                        let gain = f32::from_bits(gn_c.load(Ordering::Relaxed)).clamp(0.0, 0.5);
+                        let step = freq / sr.max(1.0);
+                        for frame in data.chunks_mut(channels.max(1)) {
+                            let s = if on {
+                                (phase * std::f32::consts::TAU).sin() * gain
+                            } else {
+                                0.0
+                            };
+                            phase = (phase + step).fract();
+                            for ch in frame {
+                                *ch = s;
+                            }
+                        }
+                    },
+                    err_fn,
+                    None,
+                ),
+                _ => return None,
+            }
+            .ok()?;
+
+            stream.play().ok()?;
+            Some(stream)
+        })();
+
+        Self {
+            _stream: stream,
+            enabled,
+            freq_bits,
+            gain_bits,
+            device_name,
+        }
+    }
+
+    pub fn set_params(&self, on: bool, freq: f32, gain: f32) {
+        self.enabled.store(on, Ordering::Relaxed);
+        self.freq_bits.store(freq.to_bits(), Ordering::Relaxed);
+        self.gain_bits.store(gain.to_bits(), Ordering::Relaxed);
     }
 }

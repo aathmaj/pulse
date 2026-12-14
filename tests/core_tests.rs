@@ -161,6 +161,37 @@ fn chop_sop_mat_and_rhai_evaluation_work_without_panics() {
     assert!(!torus.mesh.vertices.is_empty());
     assert!(!torus.mesh.indices.is_empty());
 
+    let instanced = evaluate_sop_node(
+        &NodeKind::CopySop {
+            count: 10,
+            radius: 1.5,
+            height_step: 0.1,
+            twist_deg: 20.0,
+        },
+        0.5,
+        Some(&torus),
+        None,
+        &HashMap::new(),
+    );
+    assert_eq!(instanced.instances.len(), 10);
+
+    let audio_out = evaluate_chop_node(
+        &mut chop_rt,
+        11,
+        &NodeKind::AudioOutChop {
+            enabled: false,
+            base_freq: 220.0,
+            gain: 0.15,
+        },
+        false,
+        0.1,
+        0.016,
+        Some(&lfo),
+        None,
+        &HashMap::new(),
+    );
+    assert_eq!(audio_out.channels.len(), 2);
+
     let mat = evaluate_mat_node(
         &NodeKind::PbrMat {
             base_color: [1.0, 0.5, 0.2, 1.0],

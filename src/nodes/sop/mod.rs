@@ -66,12 +66,14 @@ pub struct Render3DUniforms {
     pub base_color: [f32; 4],
     pub pbr_params: [f32; 4],
     pub emissive: [f32; 4],
+    pub instance_offsets: [[f32; 4]; 64],
 }
 
 #[derive(Debug, Clone)]
 pub struct SopData {
     pub prims: Vec<GpuSdfPrim>,
     pub mesh: MeshData,
+    pub instances: Vec<[f32; 4]>,
     pub cam_pos: [f32; 3],
     pub cam_target: [f32; 3],
     pub fov_deg: f32,
@@ -85,6 +87,7 @@ impl Default for SopData {
         Self {
             prims: vec![GpuSdfPrim::default()],
             mesh: gen_sphere(0.8, 16, 24),
+            instances: vec![[0.0; 4]],
             cam_pos: [0.0, 1.4, 3.8],
             cam_target: [0.0, 0.0, 0.0],
             fov_deg: 50.0,
@@ -96,7 +99,8 @@ impl Default for SopData {
 }
 
 pub struct RaymarchRenderer {
-    bind_group_layout: wgpu::BindGroupLayout,
+    bind_group: wgpu::BindGroup,
+    uniform_buf: wgpu::Buffer,
     pipeline: wgpu::RenderPipeline,
 }
 
@@ -153,8 +157,25 @@ impl RaymarchRenderer {
             cache: None,
         });
 
+        let uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Raymarch Uniforms"),
+            size: std::mem::size_of::<RaymarchUniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Raymarch BG"),
+            layout: &bind_group_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform_buf.as_entire_binding(),
+            }],
+        });
+
         Self {
-            bind_group_layout,
+            bind_group,
+            uniform_buf,
             pipeline,
         }
     }
@@ -162,6 +183,7 @@ impl RaymarchRenderer {
     pub fn render(
         &self,
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         pool: &mut TransientTexturePool,
         resolution: [u32; 2],
@@ -214,20 +236,7 @@ impl RaymarchRenderer {
             prims: prims_arr,
         };
 
-        let ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Raymarch Uniforms"),
-            contents: bytemuck::bytes_of(&uniforms),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-
-        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Raymarch BG"),
-            layout: &self.bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: ubuf.as_entire_binding(),
-            }],
-        });
+        queue.write_buffer(&self.uniform_buf, 0, bytemuck::bytes_of(&uniforms));
 
         let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Raymarch Pass"),
@@ -246,7 +255,7 @@ impl RaymarchRenderer {
             multiview_mask: None,
         });
         rp.set_pipeline(&self.pipeline);
-        rp.set_bind_group(0, &bg, &[]);
+        rp.set_bind_group(0, &self.bind_group, &[]);
         rp.draw(0..3, 0..1);
 
         out_tex
@@ -255,6 +264,7 @@ impl RaymarchRenderer {
 
 pub struct MeshRenderer {
     bgl: wgpu::BindGroupLayout,
+    uniform_buf: wgpu::Buffer,
     pipeline_solid: wgpu::RenderPipeline,
     depth_tex: Option<(u32, u32, wgpu::TextureView)>,
 }
@@ -263,16 +273,41 @@ impl MeshRenderer {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("PBR3D BGL"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+
+        let uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("PBR3D Uniforms"),
+            size: std::mem::size_of::<Render3DUniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
 
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -346,6 +381,7 @@ impl MeshRenderer {
 
         Self {
             bgl,
+            uniform_buf,
             pipeline_solid,
             depth_tex: None,
         }
@@ -354,12 +390,15 @@ impl MeshRenderer {
     pub fn render(
         &mut self,
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         pool: &mut TransientTexturePool,
         resolution: [u32; 2],
         mesh: &MeshData,
+        instances: &[[f32; 4]],
         model_trs: ([f32; 3], [f32; 3], [f32; 3]),
         mat: &MatData,
+        color_map: Option<&PooledTexture>,
         cam: Option<&SopData>,
         light: Option<&SopData>,
         ambient: f32,
@@ -405,6 +444,12 @@ impl MeshRenderer {
         let proj = mat4_perspective(cam_src.fov_deg.to_radians(), w as f32 / h as f32, 0.05, 100.0);
         let mvp = mat4_mul(proj, mat4_mul(view, model));
 
+        let mut inst_arr = [[0.0f32; 4]; 64];
+        let inst_count = instances.len().clamp(1, 64);
+        if !instances.is_empty() {
+            inst_arr[..inst_count].copy_from_slice(&instances[..inst_count]);
+        }
+
         let uniforms = Render3DUniforms {
             mvp,
             model,
@@ -423,21 +468,36 @@ impl MeshRenderer {
             ],
             base_color: mat.base_color,
             pbr_params: [mat.metallic, mat.roughness, ambient, exposure],
-            emissive: [mat.emissive[0], mat.emissive[1], mat.emissive[2], 0.0],
+            emissive: [
+                mat.emissive[0],
+                mat.emissive[1],
+                mat.emissive[2],
+                if color_map.is_some() { 1.0 } else { 0.0 },
+            ],
+            instance_offsets: inst_arr,
         };
 
-        let ubuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("PBR3D Uniforms"),
-            contents: bytemuck::bytes_of(&uniforms),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        queue.write_buffer(&self.uniform_buf, 0, bytemuck::bytes_of(&uniforms));
+        let tex_view = color_map
+            .map(|t| &*t.view)
+            .unwrap_or(&*pool.fallback_black.view);
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("PBR3D BG"),
             layout: &self.bgl,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: ubuf.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.uniform_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(tex_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&pool.sampler),
+                },
+            ],
         });
 
         let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -484,7 +544,7 @@ impl MeshRenderer {
         rp.set_bind_group(0, &bg, &[]);
         rp.set_vertex_buffer(0, vbuf.slice(..));
         rp.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
-        rp.draw_indexed(0..mesh.indices.len() as u32, 0, 0..1);
+        rp.draw_indexed(0..mesh.indices.len() as u32, 0, 0..inst_count as u32);
 
         out_tex
     }
@@ -721,6 +781,27 @@ pub fn evaluate_sop_node(
                     .indices
                     .extend(b.mesh.indices.iter().map(|i| i + offset));
             }
+            out
+        }
+        NodeKind::CopySop {
+            count,
+            radius,
+            height_step,
+            twist_deg,
+        } => {
+            let mut out = in0.cloned().unwrap_or_default();
+            let n = (*count).clamp(1, 64);
+            let r = get_p("radius", *radius);
+            let hs = get_p("height_step", *height_step);
+            let tw = get_p("twist_deg", *twist_deg).to_radians();
+            out.instances = (0..n)
+                .map(|i| {
+                    let t = i as f32 / n as f32;
+                    let ang = t * std::f32::consts::TAU + time * 0.4;
+                    let y = (i as f32 - (n as f32 - 1.0) * 0.5) * hs;
+                    [ang.cos() * r, y, ang.sin() * r, ang + i as f32 * tw]
+                })
+                .collect();
             out
         }
         NodeKind::SdfPrimitive {

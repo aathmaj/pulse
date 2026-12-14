@@ -1,7 +1,7 @@
 use clap::Parser;
 use eframe::egui_wgpu;
-use egui::{Color32, Key, ViewportBuilder, ViewportId};
-use egui_snarl::ui::{SnarlStyle, SnarlWidget};
+use egui::{Color32, CornerRadius, Key, Stroke, ViewportBuilder, ViewportId};
+use egui_snarl::ui::{BackgroundPattern, Grid, SnarlStyle, SnarlWidget};
 use egui_snarl::{NodeId, Snarl};
 use pulse::engine::graph::GraphEngine;
 use pulse::engine::project::{build_preset, PresetKind, ProjectFile};
@@ -32,10 +32,52 @@ struct Cli {
     screenshot: Option<PathBuf>,
 }
 
+fn apply_pulse_theme(ctx: &egui::Context) {
+    let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
+    let mut v = egui::Visuals::dark();
+    v.panel_fill = Color32::from_rgb(17, 20, 28);
+    v.window_fill = Color32::from_rgb(20, 24, 34);
+    v.extreme_bg_color = Color32::from_rgb(9, 11, 16);
+    v.faint_bg_color = Color32::from_rgb(24, 29, 41);
+    v.widgets.noninteractive.bg_fill = Color32::from_rgb(22, 26, 36);
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(38, 44, 61));
+    v.widgets.inactive.bg_fill = Color32::from_rgb(30, 36, 50);
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(48, 56, 77));
+    v.widgets.hovered.bg_fill = Color32::from_rgb(42, 52, 74);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_rgb(56, 189, 248));
+    v.widgets.active.bg_fill = Color32::from_rgb(34, 88, 128);
+    v.selection.bg_fill = Color32::from_rgba_unmultiplied(56, 189, 248, 70);
+    v.selection.stroke = Stroke::new(1.5, Color32::from_rgb(56, 189, 248));
+    v.window_corner_radius = CornerRadius::same(6);
+    style.visuals = v;
+    style.spacing.item_spacing = egui::vec2(7.0, 5.0);
+    ctx.set_style_of(egui::Theme::Dark, style);
+}
+
+fn pulse_snarl_style() -> SnarlStyle {
+    let mut s = SnarlStyle::new();
+    s.bg_pattern = Some(BackgroundPattern::Grid(Grid::new(
+        egui::vec2(32.0, 32.0),
+        0.0,
+    )));
+    s.wire_width = Some(2.8);
+    s.pin_size = Some(6.5);
+    s.node_frame = Some(
+        egui::Frame::window(&egui::Style::default())
+            .fill(Color32::from_rgb(20, 24, 33))
+            .stroke(Stroke::new(1.0, Color32::from_rgb(46, 54, 72)))
+            .corner_radius(CornerRadius::same(6)),
+    );
+    s
+}
+
 struct PrismApp {
     snarl: Snarl<NodeData>,
     next_node_id: u64,
     selected_node: Option<NodeId>,
+    nav_path: Vec<(NodeId, String)>,
+    undo_stack: Vec<Snarl<NodeData>>,
+    redo_stack: Vec<Snarl<NodeData>>,
     engine: GraphEngine,
     target_format: wgpu::TextureFormat,
     last_frame: Instant,
@@ -46,6 +88,7 @@ struct PrismApp {
     standalone_player: bool,
     perform_mode: bool,
     show_out_window: bool,
+    show_op_dock: bool,
     show_quick_add: bool,
     quick_add_query: String,
     status_msg: String,
@@ -62,6 +105,7 @@ impl PrismApp {
         standalone_player: bool,
         screenshot_path: Option<PathBuf>,
     ) -> Self {
+        apply_pulse_theme(&cc.egui_ctx);
         let render_state = cc
             .wgpu_render_state
             .as_ref()
@@ -73,6 +117,9 @@ impl PrismApp {
             snarl: project.snarl,
             next_node_id: project.next_node_id,
             selected_node: None,
+            nav_path: Vec::new(),
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
             engine,
             target_format,
             last_frame: Instant::now(),
@@ -83,9 +130,10 @@ impl PrismApp {
             standalone_player,
             perform_mode: false,
             show_out_window: false,
+            show_op_dock: true,
             show_quick_add: false,
             quick_add_query: String::new(),
-            status_msg: "Ready (Press Tab to quick-add operators, F1 for Perform Mode)".to_string(),
+            status_msg: "Ready · Tab: Quick Add · F1: Perform Mode · Ctrl+Z/Y: Undo/Redo".to_string(),
             screenshot_path,
             screenshot_requested: false,
             screenshot_done: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -93,12 +141,55 @@ impl PrismApp {
         }
     }
 
+    fn push_undo(&mut self) {
+        if self.undo_stack.len() >= 32 {
+            self.undo_stack.remove(0);
+        }
+        self.undo_stack.push(self.snarl.clone());
+        self.redo_stack.clear();
+    }
+
+    fn undo(&mut self) {
+        if let Some(prev) = self.undo_stack.pop() {
+            self.redo_stack.push(self.snarl.clone());
+            self.snarl = prev;
+            self.selected_node = None;
+            self.status_msg = "Undid last action".into();
+        }
+    }
+
+    fn redo(&mut self) {
+        if let Some(next) = self.redo_stack.pop() {
+            self.undo_stack.push(self.snarl.clone());
+            self.snarl = next;
+            self.selected_node = None;
+            self.status_msg = "Redid action".into();
+        }
+    }
+
     fn load_project(&mut self, project: ProjectFile) {
+        self.push_undo();
         self.snarl = project.snarl;
         self.next_node_id = project.next_node_id;
         self.selected_node = None;
+        self.nav_path.clear();
         self.engine.mark_all_dirty(&self.snarl);
     }
+}
+
+fn with_active_snarl<R>(
+    cur: &mut Snarl<NodeData>,
+    nav_path: &[(NodeId, String)],
+    f: impl FnOnce(&mut Snarl<NodeData>) -> R,
+) -> R {
+    if let Some(((nid, _), rest)) = nav_path.split_first() {
+        if let Some(node) = cur.get_node_mut(*nid) {
+            if let NodeKind::BaseComp { subnetwork, .. } = &mut node.kind {
+                return with_active_snarl(subnetwork, rest, f);
+            }
+        }
+    }
+    f(cur)
 }
 
 impl eframe::App for PrismApp {
@@ -106,7 +197,6 @@ impl eframe::App for PrismApp {
         let ctx = ui.ctx().clone();
         self.frame_counter += 1;
 
-        // Handle automated screenshot capture & exit
         if let Some(ref out_path) = self.screenshot_path {
             if self.screenshot_done.load(std::sync::atomic::Ordering::Acquire) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -136,7 +226,7 @@ impl eframe::App for PrismApp {
         let inst_fps = 1.0 / dt;
         self.fps_smooth = self.fps_smooth * 0.92 + inst_fps * 0.08;
 
-        // Global shortcuts: F1 Perform Mode, Tab Quick-Add Palette
+        // Global shortcuts
         if ctx.input(|i| i.key_pressed(Key::F1)) && !self.standalone_player {
             self.perform_mode = !self.perform_mode;
         }
@@ -147,6 +237,12 @@ impl eframe::App for PrismApp {
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.show_quick_add = false;
             self.perform_mode = false;
+        }
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(Key::Z)) && !self.standalone_player {
+            self.undo();
+        }
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(Key::Y)) && !self.standalone_player {
+            self.redo();
         }
 
         // Update Mouse CHOP state
@@ -176,7 +272,6 @@ impl eframe::App for PrismApp {
             );
         }
 
-        // Check if any Out TOP or WindowComp requests borderless second-monitor output
         let mut out_requests_fullscreen = false;
         for (_, node) in self.snarl.node_ids() {
             match &node.kind {
@@ -246,7 +341,7 @@ impl eframe::App for PrismApp {
         // Top Bar
         egui::Panel::top("top_bar").show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.strong("PULSE");
+                ui.colored_label(Color32::from_rgb(56, 189, 248), "◆ PULSE");
                 ui.separator();
 
                 ui.menu_button("File", |ui| {
@@ -302,18 +397,25 @@ impl eframe::App for PrismApp {
                 });
 
                 ui.separator();
+                ui.toggle_value(&mut self.show_op_dock, "◧ OP Dock");
                 if ui.button("+ Add (Tab)").clicked() {
                     self.show_quick_add = !self.show_quick_add;
                     self.quick_add_query.clear();
                 }
-                ui.toggle_value(&mut self.show_out_window, "🖥 Out Window");
+                if ui.add_enabled(!self.undo_stack.is_empty(), egui::Button::new("↶")).on_hover_text("Undo (Ctrl+Z)").clicked() {
+                    self.undo();
+                }
+                if ui.add_enabled(!self.redo_stack.is_empty(), egui::Button::new("↷")).on_hover_text("Redo (Ctrl+Y)").clicked() {
+                    self.redo();
+                }
+                ui.toggle_value(&mut self.show_out_window, "🖥 Out");
                 if ui.button("⛶ Perform (F1)").clicked() {
                     self.perform_mode = true;
                 }
 
                 ui.separator();
                 ui.label(format!(
-                    "FPS: {:.0} | Graph: {:.2} ms ({} nodes) | Pool: {} tex ({} hits)",
+                    "FPS: {:.0} | Eval: {:.2}ms ({} ops) | Pool: {} tex ({} hits)",
                     self.fps_smooth,
                     self.engine.last_eval_ms,
                     self.engine.last_node_count,
@@ -349,11 +451,10 @@ impl eframe::App for PrismApp {
                 ui.label("BPM:");
                 ui.add(egui::DragValue::new(&mut self.bpm).range(20.0..=240.0).speed(0.5));
                 let beat = self.sim_time * (self.bpm / 60.0);
-                let beat_phase = beat.fract();
-                let beat_col = if beat_phase < 0.15 {
+                let beat_col = if beat.fract() < 0.15 {
                     Color32::from_rgb(52, 211, 153)
                 } else {
-                    Color32::from_gray(80)
+                    Color32::from_gray(75)
                 };
                 ui.colored_label(beat_col, "● BEAT");
                 ui.separator();
@@ -366,11 +467,55 @@ impl eframe::App for PrismApp {
             });
         });
 
+        // Left TouchDesigner-esque OP Create Dock
+        if self.show_op_dock {
+            egui::Panel::left("op_dock")
+                .default_size(195.0)
+                .show(ui, |ui| {
+                    ui.strong("OP Create");
+                    ui.separator();
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        for (cat, items) in all_operator_catalog() {
+                            let fam_col = items
+                                .first()
+                                .map(|(_, k)| k.family().wire_color())
+                                .unwrap_or(Color32::WHITE);
+                            egui::CollapsingHeader::new(egui::RichText::new(cat).color(fam_col).strong())
+                                .default_open(cat.starts_with("TOP"))
+                                .show(ui, |ui| {
+                                    for (label, kind) in items {
+                                        if ui.selectable_label(false, label).clicked() {
+                                            self.push_undo();
+                                            let id = self.next_node_id;
+                                            self.next_node_id += 1;
+                                            let pos = egui::pos2(
+                                                (id as f32 * 40.0) % 400.0,
+                                                (id as f32 * 25.0) % 240.0,
+                                            );
+                                            let sid = with_active_snarl(&mut self.snarl, &self.nav_path, |snarl| {
+                                                snarl.insert_node(pos, NodeData::new(id, kind))
+                                            });
+                                            self.selected_node = Some(sid);
+                                        }
+                                    }
+                                });
+                        }
+                    });
+                });
+        }
+
         // Right Inspector + Out Monitor Panel
         egui::Panel::right("inspector_panel")
-            .default_size(340.0)
+            .default_size(335.0)
             .show(ui, |ui| {
-                ui.heading("Output Monitor");
+                ui.horizontal(|ui| {
+                    ui.heading("Output Monitor");
+                    if let Some(ref tex) = self.engine.out_texture {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.weak(format!("{}×{}", tex.width, tex.height));
+                        });
+                    }
+                });
                 let avail_w = ui.available_width().max(120.0);
                 let (rect, _) = ui.allocate_exact_size(
                     egui::vec2(avail_w, avail_w * 9.0 / 16.0),
@@ -382,37 +527,88 @@ impl eframe::App for PrismApp {
                         TexturePreviewCallback::from_pooled(u64::MAX, tex, self.target_format),
                     ));
                 } else {
-                    ui.painter().rect_filled(rect, 4.0, Color32::from_gray(18));
+                    ui.painter().rect_filled(rect, 4.0, Color32::from_gray(16));
                 }
 
                 ui.separator();
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     if let Some(sid) = self.selected_node {
-                        if let Some(node) = self.snarl.get_node_mut(sid) {
-                            show_inspector(ui, node, &self.engine);
-                        } else {
+                        let engine_ref = &self.engine;
+                        let found = with_active_snarl(&mut self.snarl, &self.nav_path, |snarl| {
+                            if let Some(node) = snarl.get_node_mut(sid) {
+                                show_inspector(ui, node, engine_ref);
+                                true
+                            } else {
+                                false
+                            }
+                        });
+                        if !found {
                             self.selected_node = None;
                         }
                     } else {
-                        ui.weak("Click a node, right-click the canvas, or press Tab to add operators.");
+                        ui.weak("Select a node, use the OP Dock, or press Tab to add operators.");
                     }
                 });
             });
 
-        // Central Infinite Zoom/Pan Node Graph
-        egui::CentralPanel::default().show(ui, |ui| {
-            let mut viewer = PrismSnarlViewer {
-                engine: &self.engine,
-                target_format: self.target_format,
-                selected_node: &mut self.selected_node,
-                next_node_id: &mut self.next_node_id,
-            };
-            let snarl_id = ui.make_persistent_id("pulse_snarl_canvas");
-            SnarlWidget::new()
-                .id(snarl_id)
-                .style(SnarlStyle::new())
-                .show(&mut self.snarl, &mut viewer, ui);
-        });
+        // Central Node Graph + Sub-Network Breadcrumb Bar
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(Color32::from_rgb(9, 11, 16)))
+            .show(ui, |ui| {
+                if !self.nav_path.is_empty() {
+                    ui.horizontal(|ui| {
+                        ui.add_space(8.0);
+                        if ui.button("🌐 / root").clicked() {
+                            self.nav_path.clear();
+                            self.selected_node = None;
+                        }
+                        let mut pop_to: Option<usize> = None;
+                        for (idx, (_, name)) in self.nav_path.iter().enumerate() {
+                            ui.label("›");
+                            if ui.button(format!("📦 {name}")).clicked() {
+                                pop_to = Some(idx + 1);
+                            }
+                        }
+                        if let Some(len) = pop_to {
+                            self.nav_path.truncate(len);
+                            self.selected_node = None;
+                        }
+                        if ui.button("↑ Up").clicked() {
+                            self.nav_path.pop();
+                            self.selected_node = None;
+                        }
+                    });
+                    ui.separator();
+                }
+
+                let mut enter_subnetwork: Option<NodeId> = None;
+                {
+                    let mut viewer = PrismSnarlViewer {
+                        engine: &self.engine,
+                        target_format: self.target_format,
+                        selected_node: &mut self.selected_node,
+                        next_node_id: &mut self.next_node_id,
+                        enter_subnetwork: &mut enter_subnetwork,
+                    };
+                    let snarl_id = ui.make_persistent_id("pulse_snarl_canvas");
+                    with_active_snarl(&mut self.snarl, &self.nav_path, |snarl| {
+                        SnarlWidget::new()
+                            .id(snarl_id)
+                            .style(pulse_snarl_style())
+                            .show(snarl, &mut viewer, ui);
+                    });
+                }
+                if let Some(sid) = enter_subnetwork {
+                    let label = with_active_snarl(&mut self.snarl, &self.nav_path, |snarl| {
+                        snarl
+                            .get_node(sid)
+                            .map(|n| n.name.clone())
+                            .unwrap_or_else(|| "Subnetwork".into())
+                    });
+                    self.nav_path.push((sid, label));
+                    self.selected_node = None;
+                }
+            });
 
         // Tab Quick-Add Operator Palette
         if self.show_quick_add {
@@ -430,11 +626,20 @@ impl eframe::App for PrismApp {
                             for (label, kind) in items {
                                 let full = format!("{cat} {label}");
                                 if q.is_empty() || full.to_lowercase().contains(&q) {
-                                    if ui.button(format!("[{}] {}", kind.family().label(), label)).clicked() {
+                                    if ui
+                                        .button(format!("[{}] {}", kind.family().label(), label))
+                                        .clicked()
+                                    {
+                                        self.push_undo();
                                         let id = self.next_node_id;
                                         self.next_node_id += 1;
-                                        let pos = egui::pos2((id as f32 * 25.0) % 300.0, (id as f32 * 18.0) % 200.0);
-                                        let sid = self.snarl.insert_node(pos, NodeData::new(id, kind));
+                                        let pos = egui::pos2(
+                                            (id as f32 * 25.0) % 300.0,
+                                            (id as f32 * 18.0) % 200.0,
+                                        );
+                                        let sid = with_active_snarl(&mut self.snarl, &self.nav_path, |snarl| {
+                                            snarl.insert_node(pos, NodeData::new(id, kind))
+                                        });
                                         self.selected_node = Some(sid);
                                         self.show_quick_add = false;
                                     }
@@ -473,7 +678,7 @@ fn main() -> eframe::Result<()> {
 
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
-            .with_inner_size([1560.0, 920.0])
+            .with_inner_size([1580.0, 940.0])
             .with_title(if standalone {
                 "Pulse Player"
             } else {

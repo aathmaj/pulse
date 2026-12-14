@@ -168,10 +168,13 @@ struct Render3DUniforms {
     light_col: vec4<f32>,
     base_color: vec4<f32>,
     pbr_params: vec4<f32>, // x=metallic, y=roughness, z=ambient, w=exposure
-    emissive: vec4<f32>,
+    emissive: vec4<f32>,   // rgb=emissive, w=use_color_map (>0.5)
+    instance_offsets: array<vec4<f32>, 64>, // xyz=offset, w=rot_y_rad
 };
 
 @group(0) @binding(0) var<uniform> u: Render3DUniforms;
+@group(0) @binding(1) var color_map: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
 
 struct VIn {
     @location(0) pos: vec3<f32>,
@@ -187,12 +190,18 @@ struct VOut {
 };
 
 @vertex
-fn vs_main(in: VIn) -> VOut {
+fn vs_main(@builtin(instance_index) inst_id: u32, in: VIn) -> VOut {
     var out: VOut;
-    let wp = (u.model * vec4<f32>(in.pos, 1.0)).xyz;
-    out.clip_pos = u.mvp * vec4<f32>(in.pos, 1.0);
+    let inst = u.instance_offsets[min(inst_id, 63u)];
+    let c = cos(inst.w);
+    let s = sin(inst.w);
+    let rpos = vec3<f32>(in.pos.x * c - in.pos.z * s, in.pos.y, in.pos.x * s + in.pos.z * c) + inst.xyz;
+    let rnorm = vec3<f32>(in.normal.x * c - in.normal.z * s, in.normal.y, in.normal.x * s + in.normal.z * c);
+
+    let wp = (u.model * vec4<f32>(rpos, 1.0)).xyz;
+    out.clip_pos = u.mvp * vec4<f32>(rpos, 1.0);
     out.world_pos = wp;
-    out.normal = normalize((u.model * vec4<f32>(in.normal, 0.0)).xyz);
+    out.normal = normalize((u.model * vec4<f32>(rnorm, 0.0)).xyz);
     out.uv = in.uv;
     return out;
 }
@@ -204,7 +213,8 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     let l = normalize(u.light_dir.xyz);
     let h = normalize(v + l);
 
-    let albedo = u.base_color.rgb;
+    let tex_col = textureSample(color_map, samp, in.uv).rgb;
+    let albedo = mix(u.base_color.rgb, u.base_color.rgb * tex_col, step(0.5, u.emissive.w));
     let metallic = clamp(u.pbr_params.x, 0.0, 1.0);
     let roughness = clamp(u.pbr_params.y, 0.05, 1.0);
     let ambient = u.pbr_params.z;

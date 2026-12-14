@@ -131,13 +131,29 @@ pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
                 ui.text_edit_singleline(path);
                 if ui.button("Browse...").clicked() {
                     if let Some(p) = rfd::FileDialog::new()
-                        .add_filter("Images", &["png", "jpg", "jpeg", "bmp", "tga"])
+                        .add_filter("Images / GIF", &["png", "jpg", "jpeg", "bmp", "tga", "gif"])
                         .pick_file()
                     {
                         *path = p.display().to_string();
                     }
                 }
             });
+        }
+        NodeKind::MovieFileOut {
+            output_dir,
+            recording,
+            max_fps,
+        } => {
+            ui.horizontal(|ui| {
+                ui.text_edit_singleline(output_dir);
+                if ui.button("Folder...").clicked() {
+                    if let Some(p) = rfd::FileDialog::new().pick_folder() {
+                        *output_dir = p.display().to_string();
+                    }
+                }
+            });
+            ui.checkbox(recording, "Record Frame Sequence (PNG)");
+            ui.add(egui::Slider::new(max_fps, 1..=60).text("Max FPS"));
         }
         NodeKind::Noise {
             scale,
@@ -321,6 +337,29 @@ pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
             bound_slider(ui, "Gain", "gain", gain, 0.1..=10.0, bindings);
             bound_slider(ui, "Beat Thresh", "beat_threshold", beat_threshold, 1.0..=3.0, bindings);
             bound_slider(ui, "Smoothing", "smoothing", smoothing, 0.0..=0.95, bindings);
+
+            // 32-band live FFT spectrum bar graph
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 44.0), egui::Sense::hover());
+            ui.painter().rect_filled(rect, 3.0, Color32::from_gray(18));
+            let bw = rect.width() / 32.0;
+            for (i, &val) in engine.chop_rt.audio.features.spectrum.iter().enumerate() {
+                let h = (val.clamp(0.0, 1.0) * rect.height()).max(2.0);
+                let r = egui::Rect::from_min_max(
+                    egui::pos2(rect.left() + i as f32 * bw + 1.0, rect.bottom() - h),
+                    egui::pos2(rect.left() + (i + 1) as f32 * bw - 1.0, rect.bottom()),
+                );
+                ui.painter().rect_filled(r, 1.0, Color32::from_rgb(56, 189, 248));
+            }
+        }
+        NodeKind::AudioOutChop {
+            enabled,
+            base_freq,
+            gain,
+        } => {
+            ui.label(format!("Out Device: {}", engine.chop_rt.audio_out.device_name));
+            ui.checkbox(enabled, "Enable Audio Synth Out");
+            bound_slider(ui, "Base Freq (Hz)", "base_freq", base_freq, 40.0..=1200.0, bindings);
+            bound_slider(ui, "Gain", "gain", gain, 0.0..=0.4, bindings);
         }
         NodeKind::Lfo {
             waveform,
@@ -395,6 +434,17 @@ pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
         }
         NodeKind::MouseChop | NodeKind::MergeChop | NodeKind::MergeSop => {
             ui.weak("No parameters.");
+        }
+        NodeKind::CopySop {
+            count,
+            radius,
+            height_step,
+            twist_deg,
+        } => {
+            ui.add(egui::Slider::new(count, 1..=64).text("Instance Count"));
+            bound_slider(ui, "Ring Radius", "radius", radius, 0.0..=5.0, bindings);
+            bound_slider(ui, "Height Step", "height_step", height_step, -0.5..=0.5, bindings);
+            bound_slider(ui, "Twist (deg)", "twist_deg", twist_deg, -90.0..=90.0, bindings);
         }
         NodeKind::ChopNoise {
             frequency,
@@ -656,7 +706,7 @@ pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
             ui.checkbox(borderless, "Borderless");
             ui.checkbox(perform_mode, "Perform Mode");
         }
-        NodeKind::BaseComp { label, notes } => {
+        NodeKind::BaseComp { label, notes, .. } => {
             ui.text_edit_singleline(label);
             ui.text_edit_multiline(notes);
         }
