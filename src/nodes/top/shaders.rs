@@ -294,3 +294,159 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     return textureSample(tex0, samp, muv);
 }
 "#;
+
+pub const SHADER_BLOB_TRACK: &str = r#"
+fn cell_luma(uv: vec2<f32>) -> f32 {
+    let c = textureSample(tex0, samp, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0))).rgb;
+    return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+}
+
+@fragment
+fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let base = textureSample(tex0, samp, uv);
+    let thresh = clamp(u.p0.x, 0.05, 0.95);
+    let box_scale = clamp(u.p0.y, 0.2, 1.5);
+    let bg_mix = clamp(u.p0.z, 0.0, 1.0);
+    let grid = vec2<f32>(8.0, 5.0);
+
+    var overlay = vec3<f32>(0.0);
+    let cell_uv = uv * grid;
+    let cid = floor(cell_uv);
+    let local = fract(cell_uv) - 0.5;
+
+    // Check 3x3 neighborhood of cells for active blobs and draw crisp corner-bracket boxes
+    for (var dy = -1; dy <= 1; dy = dy + 1) {
+        for (var dx = -1; dx <= 1; dx = dx + 1) {
+            let ncid = cid + vec2<f32>(f32(dx), f32(dy));
+            if (ncid.x < 0.0 || ncid.y < 0.0 || ncid.x >= grid.x || ncid.y >= grid.y) { continue; }
+            let center = (ncid + 0.5) / grid;
+            let lum = cell_luma(center);
+            if (lum > thresh) {
+                let p = (uv - center) * grid;
+                let half_sz = (0.34 + 0.14 * lum) * box_scale;
+                let d = abs(p) - vec2<f32>(half_sz);
+                let border = abs(max(d.x, d.y));
+                let corner = step(half_sz * 0.45, max(abs(p.x), abs(p.y)));
+                let box_mask = (1.0 - smoothstep(0.015, 0.04, border)) * corner;
+
+                // Crosshair at center
+                let cross_h = (1.0 - smoothstep(0.01, 0.025, abs(p.y))) * step(abs(p.x), 0.12);
+                let cross_v = (1.0 - smoothstep(0.01, 0.025, abs(p.x))) * step(abs(p.y), 0.12);
+
+                let neon = mix(vec3<f32>(0.1, 0.95, 0.85), vec3<f32>(0.98, 0.25, 0.75), fract(ncid.x * 0.37 + ncid.y * 0.23));
+                overlay = max(overlay, neon * max(box_mask, max(cross_h, cross_v)));
+            }
+        }
+    }
+
+    // Subtle HUD grid lines
+    let grid_line = max(
+        1.0 - smoothstep(0.0, 0.02, abs(local.x + 0.5) - 0.49),
+        1.0 - smoothstep(0.0, 0.02, abs(local.y + 0.5) - 0.49)
+    );
+    let col = base.rgb * bg_mix + overlay + vec3<f32>(0.08, 0.18, 0.28) * grid_line * 0.25;
+    return vec4<f32>(col, 1.0);
+}
+"#;
+
+pub const SHADER_CRT_GLITCH: &str = r#"
+fn hash11(p: f32) -> f32 {
+    return fract(sin(p * 127.1) * 43758.5453123);
+}
+
+@fragment
+fn fs_main(@location(0) uv_in: vec2<f32>) -> @location(0) vec4<f32> {
+    let rgb_split = u.p0.x;
+    let glitch = u.p0.y;
+    let scanlines = u.p0.z;
+    let curve = u.p0.w;
+
+    // Subtle CRT barrel distortion
+    let centered = uv_in * 2.0 - 1.0;
+    let offset = centered.yx * centered.yx * curve;
+    var uv = (centered + centered * offset) * 0.5 + 0.5;
+
+    // Horizontal glitch tear bands
+    let band = floor(uv.y * 24.0 + floor(u.time * 12.0));
+    let n = hash11(band);
+    if (n > 1.0 - glitch * 0.35) {
+        uv.x = fract(uv.x + (hash11(band + 7.3) - 0.5) * glitch * 0.25);
+    }
+
+    let r = textureSample(tex0, samp, uv + vec2<f32>(rgb_split, 0.0)).r;
+    let g = textureSample(tex0, samp, uv).g;
+    let b = textureSample(tex0, samp, uv - vec2<f32>(rgb_split, 0.0)).b;
+    var col = vec3<f32>(r, g, b);
+
+    // Scanlines
+    let scan = 1.0 - scanlines * (0.5 + 0.5 * sin(uv.y * u.resolution.y * 1.5));
+    col = col * scan;
+
+    // Vignette
+    let vig = clamp(1.0 - dot(centered, centered) * 0.22, 0.0, 1.0);
+    return vec4<f32>(col * vig, 1.0);
+}
+"#;
+
+pub const SHADER_ASCII_HALFTONE: &str = r#"
+@fragment
+fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let density = clamp(u.p0.x, 12.0, 140.0);
+    let contrast = clamp(u.p0.y, 0.2, 3.0);
+    let mono = u.p0.z > 0.5;
+
+    let aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    let cells = vec2<f32>(density * aspect, density);
+    let cell_uv = (floor(uv * cells) + 0.5) / cells;
+    let local = fract(uv * cells) - 0.5;
+
+    let src = textureSample(tex0, samp, cell_uv).rgb;
+    let luma = clamp(dot(src, vec3<f32>(0.2126, 0.7152, 0.0722)) * contrast, 0.0, 1.0);
+
+    // Quantized digital glyph / halftone ring + dot
+    let d = length(local);
+    let dot_mask = 1.0 - smoothstep(luma * 0.45 - 0.05, luma * 0.45 + 0.05, d);
+    let ring_mask = (1.0 - smoothstep(0.02, 0.06, abs(d - 0.34))) * step(0.55, luma);
+    let glyph = max(dot_mask, ring_mask * 0.8);
+
+    let tint = select(src, vec3<f32>(0.2, 0.95, 0.65), mono);
+    return vec4<f32>(tint * glyph, 1.0);
+}
+"#;
+
+pub const SHADER_CURL_PARTICLES: &str = r#"
+fn hash22(p: vec2<f32>) -> vec2<f32> {
+    let q = vec2<f32>(dot(p, vec2<f32>(127.1, 311.7)), dot(p, vec2<f32>(269.5, 183.3)));
+    return fract(sin(q) * 43758.5453);
+}
+
+@fragment
+fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let speed = u.p0.x;
+    let turb = u.p0.y;
+    let p_size = clamp(u.p0.z, 0.002, 0.08);
+    let energy = u.p0.w;
+
+    let aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    let p = vec2<f32>((uv.x - 0.5) * aspect, uv.y - 0.5);
+    let t = u.time * speed;
+
+    var col = vec3<f32>(0.01, 0.015, 0.03);
+    let count = 36;
+    for (var i = 0; i < count; i = i + 1) {
+        let fi = f32(i);
+        let seed = hash22(vec2<f32>(fi * 1.37, fi * 2.91));
+        let angle = seed.x * 6.28318 + sin(t * 0.7 + seed.y * 6.28) * turb;
+        let rad = 0.12 + 0.34 * fract(seed.y + t * 0.12 + 0.08 * sin(fi + t));
+        let pos = vec2<f32>(cos(angle), sin(angle)) * rad + vec2<f32>(
+            sin(t * 1.3 + fi) * 0.08 * turb,
+            cos(t * 1.1 + fi * 1.7) * 0.08 * turb
+        );
+        let d = length(p - pos);
+        let glow = exp(-d / max(p_size * (1.0 + energy * 0.6), 0.002));
+        let hue = mix(vec3<f32>(0.15, 0.75, 1.0), vec3<f32>(1.0, 0.25, 0.65), fract(fi * 0.13 + t * 0.1));
+        col = col + hue * glow * 0.45;
+    }
+    return vec4<f32>(col, 1.0);
+}
+"#;

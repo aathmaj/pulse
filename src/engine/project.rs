@@ -30,6 +30,10 @@ pub enum PresetKind {
     CustomWgslRhai,
     PbrMesh3D,
     ComputeKaleidoscope,
+    InstaBlobTrack,
+    InstaCurlFlow,
+    InstaAsciiCrt,
+    LiveInputStudio,
 }
 
 impl PresetKind {
@@ -38,8 +42,12 @@ impl PresetKind {
             PresetKind::FeedbackFluid => "Feedback Fluid (Audio-Reactive)",
             PresetKind::Raymarch3D => "3D SDF Raymarcher + LFO",
             PresetKind::CustomWgslRhai => "Live WGSL + Rhai Script",
-            PresetKind::PbrMesh3D => "3D PBR Mesh (SOP + MAT + COMP)",
+            PresetKind::PbrMesh3D => "3D PBR Mesh (Instanced + Textured)",
             PresetKind::ComputeKaleidoscope => "WGSL Compute + Kaleidoscope",
+            PresetKind::InstaBlobTrack => "Insta: Blob Track + Cyber HUD",
+            PresetKind::InstaCurlFlow => "Insta: Curl Flow-Field Trails",
+            PresetKind::InstaAsciiCrt => "Insta: Kinetic ASCII + CRT",
+            PresetKind::LiveInputStudio => "Live Input (Webcam + Audio FFT)",
         }
     }
 }
@@ -579,6 +587,363 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
             snarl.connect(OutPinId { node: mir_s, output: 0 }, InPinId { node: over_s, input: 0 });
             snarl.connect(OutPinId { node: txt_s, output: 0 }, InPinId { node: over_s, input: 1 });
             snarl.connect(OutPinId { node: over_s, output: 0 }, InPinId { node: out_s, input: 0 });
+        }
+
+        PresetKind::InstaBlobTrack => {
+            let (audio_s, audio_id) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::AudioIn {
+                    gain: 2.2,
+                    beat_threshold: 1.3,
+                    smoothing: 0.45,
+                },
+                egui::pos2(-320.0, -180.0),
+            );
+            let _ = audio_s;
+
+            let (part_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::CurlParticles {
+                    speed: 1.1,
+                    turbulence: 1.5,
+                    particle_size: 0.028,
+                    energy: 0.6,
+                },
+                egui::pos2(-20.0, 20.0),
+            );
+            snarl[part_s].bindings.insert(
+                "energy".into(),
+                ParamBinding {
+                    source_node_id: audio_id,
+                    channel_index: 1,
+                    channel_name: "bass".into(),
+                    scale: 2.5,
+                    offset: 0.4,
+                },
+            );
+
+            let (blob_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::BlobTrack {
+                    threshold: 0.35,
+                    box_scale: 0.95,
+                    bg_mix: 0.85,
+                },
+                egui::pos2(280.0, 20.0),
+            );
+
+            let (crt_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::CrtGlitch {
+                    rgb_split: 0.008,
+                    glitch: 0.25,
+                    scanlines: 0.22,
+                    curvature: 0.1,
+                },
+                egui::pos2(580.0, 20.0),
+            );
+            snarl[crt_s].bindings.insert(
+                "rgb_split".into(),
+                ParamBinding {
+                    source_node_id: audio_id,
+                    channel_index: 4,
+                    channel_name: "beat".into(),
+                    scale: 0.025,
+                    offset: 0.005,
+                },
+            );
+
+            let (out_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Out {
+                    fullscreen_monitor: false,
+                    share_spout_ndi: false,
+                },
+                egui::pos2(880.0, 20.0),
+            );
+
+            snarl.connect(OutPinId { node: part_s, output: 0 }, InPinId { node: blob_s, input: 0 });
+            snarl.connect(OutPinId { node: blob_s, output: 0 }, InPinId { node: crt_s, input: 0 });
+            snarl.connect(OutPinId { node: crt_s, output: 0 }, InPinId { node: out_s, input: 0 });
+        }
+
+        PresetKind::InstaCurlFlow => {
+            let (audio_s, audio_id) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::AudioIn {
+                    gain: 2.0,
+                    beat_threshold: 1.3,
+                    smoothing: 0.5,
+                },
+                egui::pos2(-320.0, -180.0),
+            );
+            let _ = audio_s;
+
+            let (part_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::CurlParticles {
+                    speed: 1.4,
+                    turbulence: 1.8,
+                    particle_size: 0.018,
+                    energy: 0.7,
+                },
+                egui::pos2(-20.0, -60.0),
+            );
+            snarl[part_s].bindings.insert(
+                "energy".into(),
+                ParamBinding {
+                    source_node_id: audio_id,
+                    channel_index: 1,
+                    channel_name: "bass".into(),
+                    scale: 3.0,
+                    offset: 0.5,
+                },
+            );
+
+            let (fb_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Feedback {
+                    decay: 0.94,
+                    reset: false,
+                },
+                egui::pos2(280.0, 160.0),
+            );
+
+            let (xf_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Transform {
+                    translate: [0.0, 0.0],
+                    rotate_deg: 0.8,
+                    scale: [1.012, 1.012],
+                },
+                egui::pos2(580.0, 160.0),
+            );
+
+            let (comp_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Composite {
+                    mode: BlendMode::Screen,
+                    opacity: 0.88,
+                },
+                egui::pos2(280.0, -60.0),
+            );
+
+            let (out_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Out {
+                    fullscreen_monitor: false,
+                    share_spout_ndi: false,
+                },
+                egui::pos2(580.0, -60.0),
+            );
+
+            snarl.connect(OutPinId { node: part_s, output: 0 }, InPinId { node: comp_s, input: 0 });
+            snarl.connect(OutPinId { node: xf_s, output: 0 }, InPinId { node: comp_s, input: 1 });
+            snarl.connect(OutPinId { node: comp_s, output: 0 }, InPinId { node: fb_s, input: 0 });
+            snarl.connect(OutPinId { node: fb_s, output: 0 }, InPinId { node: xf_s, input: 0 });
+            snarl.connect(OutPinId { node: comp_s, output: 0 }, InPinId { node: out_s, input: 0 });
+        }
+
+        PresetKind::InstaAsciiCrt => {
+            let (speed_s, speed_id) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::SpeedChop {
+                    rate: 45.0,
+                    reset: false,
+                },
+                egui::pos2(-320.0, -180.0),
+            );
+            let _ = speed_s;
+
+            let (torus_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::TorusSop {
+                    major_radius: 1.05,
+                    minor_radius: 0.38,
+                    rings: 20,
+                    segments: 32,
+                },
+                egui::pos2(-320.0, 0.0),
+            );
+
+            let (mat_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::PbrMat {
+                    base_color: [0.2, 0.95, 0.75, 1.0],
+                    metallic: 0.7,
+                    roughness: 0.25,
+                    emissive: [0.05, 0.2, 0.15],
+                },
+                egui::pos2(-320.0, 180.0),
+            );
+
+            let (geo_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::GeometryComp {
+                    translate: [0.0, 0.0, 0.0],
+                    rotate_deg: [30.0, 0.0, 0.0],
+                    scale: [1.0, 1.0, 1.0],
+                },
+                egui::pos2(-20.0, 60.0),
+            );
+            snarl[geo_s].bindings.insert(
+                "ry".into(),
+                ParamBinding {
+                    source_node_id: speed_id,
+                    channel_index: 0,
+                    channel_name: "speed".into(),
+                    scale: 1.0,
+                    offset: 0.0,
+                },
+            );
+
+            let (render_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::RenderTop {
+                    ambient: 0.25,
+                    exposure: 1.3,
+                },
+                egui::pos2(280.0, 60.0),
+            );
+
+            let (ascii_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::AsciiHalftone {
+                    density: 46.0,
+                    contrast: 1.4,
+                    monochrome: false,
+                },
+                egui::pos2(580.0, 60.0),
+            );
+
+            let (crt_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::CrtGlitch {
+                    rgb_split: 0.006,
+                    glitch: 0.18,
+                    scanlines: 0.3,
+                    curvature: 0.12,
+                },
+                egui::pos2(880.0, 60.0),
+            );
+
+            let (out_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Out {
+                    fullscreen_monitor: false,
+                    share_spout_ndi: false,
+                },
+                egui::pos2(1180.0, 60.0),
+            );
+
+            snarl.connect(OutPinId { node: torus_s, output: 0 }, InPinId { node: geo_s, input: 0 });
+            snarl.connect(OutPinId { node: mat_s, output: 0 }, InPinId { node: geo_s, input: 1 });
+            snarl.connect(OutPinId { node: geo_s, output: 0 }, InPinId { node: render_s, input: 0 });
+            snarl.connect(OutPinId { node: render_s, output: 0 }, InPinId { node: ascii_s, input: 0 });
+            snarl.connect(OutPinId { node: ascii_s, output: 0 }, InPinId { node: crt_s, input: 0 });
+            snarl.connect(OutPinId { node: crt_s, output: 0 }, InPinId { node: out_s, input: 0 });
+        }
+
+        PresetKind::LiveInputStudio => {
+            let (audio_s, audio_id) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::AudioIn {
+                    gain: 2.5,
+                    beat_threshold: 1.25,
+                    smoothing: 0.4,
+                },
+                egui::pos2(-320.0, -180.0),
+            );
+            let _ = audio_s;
+
+            let (cam_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Webcam {
+                    device_index: 0,
+                    active: true,
+                },
+                egui::pos2(-20.0, -60.0),
+            );
+
+            let (noise_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Noise {
+                    scale: 6.0,
+                    speed: 0.8,
+                    octaves: 4,
+                    seed: 2.0,
+                    monochrome: false,
+                },
+                egui::pos2(-20.0, 140.0),
+            );
+
+            let (disp_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Displace {
+                    strength: [0.02, 0.02],
+                    midpoint: 0.5,
+                },
+                egui::pos2(280.0, 20.0),
+            );
+            snarl[disp_s].bindings.insert(
+                "sx".into(),
+                ParamBinding {
+                    source_node_id: audio_id,
+                    channel_index: 1,
+                    channel_name: "bass".into(),
+                    scale: 0.15,
+                    offset: 0.01,
+                },
+            );
+
+            let (blob_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::BlobTrack {
+                    threshold: 0.35,
+                    box_scale: 0.9,
+                    bg_mix: 0.9,
+                },
+                egui::pos2(580.0, 20.0),
+            );
+
+            let (out_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Out {
+                    fullscreen_monitor: false,
+                    share_spout_ndi: false,
+                },
+                egui::pos2(880.0, 20.0),
+            );
+
+            snarl.connect(OutPinId { node: cam_s, output: 0 }, InPinId { node: disp_s, input: 0 });
+            snarl.connect(OutPinId { node: noise_s, output: 0 }, InPinId { node: disp_s, input: 1 });
+            snarl.connect(OutPinId { node: disp_s, output: 0 }, InPinId { node: blob_s, input: 0 });
+            snarl.connect(OutPinId { node: blob_s, output: 0 }, InPinId { node: out_s, input: 0 });
         }
     }
 

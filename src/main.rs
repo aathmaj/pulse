@@ -3,6 +3,10 @@ use eframe::egui_wgpu;
 use egui::{Color32, CornerRadius, Key, Stroke, ViewportBuilder, ViewportId};
 use egui_snarl::ui::{BackgroundPattern, Grid, SnarlStyle, SnarlWidget};
 use egui_snarl::{NodeId, Snarl};
+use pulse::engine::addons::{
+    convert_glsl_to_wgsl, AddonManifest, AddonOpKind, AddonOperatorDef, AddonParamSpec,
+    AddonRegistry,
+};
 use pulse::engine::graph::GraphEngine;
 use pulse::engine::project::{build_preset, PresetKind, ProjectFile};
 use pulse::nodes::{NodeData, NodeKind};
@@ -90,7 +94,12 @@ struct PrismApp {
     show_out_window: bool,
     show_op_dock: bool,
     show_quick_add: bool,
+    show_addons_window: bool,
     quick_add_query: String,
+    addon_import_name: String,
+    addon_import_glsl: String,
+    clipboard_node: Option<NodeData>,
+    addons: AddonRegistry,
     status_msg: String,
     screenshot_path: Option<PathBuf>,
     screenshot_requested: bool,
@@ -132,8 +141,13 @@ impl PrismApp {
             show_out_window: false,
             show_op_dock: true,
             show_quick_add: false,
+            show_addons_window: false,
             quick_add_query: String::new(),
-            status_msg: "Ready · Tab: Quick Add · F1: Perform Mode · Ctrl+Z/Y: Undo/Redo".to_string(),
+            addon_import_name: "My Custom Effect".to_string(),
+            addon_import_glsl: "vec3 col = 0.5 + 0.5 * cos(iTime + uv.xyx + vec3(0.0, 2.0, 4.0));\nreturn vec4<f32>(col, 1.0);".to_string(),
+            clipboard_node: None,
+            addons: AddonRegistry::new(),
+            status_msg: "Ready · Tab: Quick Add · F1: Perform Mode · Ctrl+Z/Y/C/V".to_string(),
             screenshot_path,
             screenshot_requested: false,
             screenshot_done: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -244,6 +258,31 @@ impl eframe::App for PrismApp {
         if ctx.input(|i| i.modifiers.command && i.key_pressed(Key::Y)) && !self.standalone_player {
             self.redo();
         }
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(Key::C)) && !self.standalone_player {
+            if let Some(sid) = self.selected_node {
+                let copied = with_active_snarl(&mut self.snarl, &self.nav_path, |snarl| {
+                    snarl.get_node(sid).cloned()
+                });
+                if let Some(n) = copied {
+                    self.clipboard_node = Some(n);
+                    self.status_msg = "Copied node to clipboard".into();
+                }
+            }
+        }
+        if ctx.input(|i| i.modifiers.command && i.key_pressed(Key::V)) && !self.standalone_player {
+            if let Some(mut n) = self.clipboard_node.clone() {
+                self.push_undo();
+                let id = self.next_node_id;
+                self.next_node_id += 1;
+                n.id = id;
+                let pos = egui::pos2((id as f32 * 35.0) % 360.0, (id as f32 * 25.0) % 240.0);
+                let sid = with_active_snarl(&mut self.snarl, &self.nav_path, |snarl| {
+                    snarl.insert_node(pos, n)
+                });
+                self.selected_node = Some(sid);
+                self.status_msg = "Pasted node".into();
+            }
+        }
 
         // Update Mouse CHOP state
         let screen_rect = ctx.content_rect();
@@ -334,7 +373,102 @@ impl eframe::App for PrismApp {
                         });
                     }
                 });
-            ctx.request_repaint();
+            // Addons & GLSL->WGSL Converter Window
+        if self.show_addons_window {
+            let mut open = self.show_addons_window;
+            egui::Window::new("🧩 Pulse Addons & Shader Importer")
+                .open(&mut open)
+                .default_width(480.0)
+                .show(&ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(&self.addons.last_status);
+                        if ui.button("↻ Reload addons/").clicked() {
+                            self.addons.scan_dir(std::path::Path::new("addons"));
+                        }
+                    });
+                    ui.separator();
+                    ui.strong("Installed Addons (click operator to spawn):");
+                    egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
+                        let addons_snap = self.addons.addons.clone();
+                        for addon in addons_snap {
+                            ui.group(|ui| {
+                                ui.label(format!("{} v{} by {}", addon.name, addon.version, addon.author));
+                                ui.horizontal_wrapped(|ui| {
+                                    for op in addon.operators {
+                                        if ui.button(format!("+ {}", op.label)).clicked() {
+                                            self.push_undo();
+                                            let id = self.next_node_id;
+                                            self.next_node_id += 1;
+                                            let kind = match op.kind {
+                                                AddonOpKind::TopFragment => NodeKind::AddonTop {
+                                                    op_id: op.op_id.clone(),
+                                                    label: op.label.clone(),
+                                                    wgsl_code: op.code.clone(),
+                                                    params: op.params.iter().map(|p| (p.name.clone(), p.default, p.min, p.max)).collect(),
+                                                },
+                                                AddonOpKind::TopCompute => NodeKind::ComputeShader {
+                                                    wgsl_code: op.code.clone(),
+                                                },
+                                                AddonOpKind::ChopRhai => NodeKind::RhaiScript {
+                                                    script: op.code.clone(),
+                                                },
+                                            };
+                                            let pos = egui::pos2((id as f32 * 35.0) % 320.0, (id as f32 * 20.0) % 220.0);
+                                            let sid = with_active_snarl(&mut self.snarl, &self.nav_path, |snarl| {
+                                                snarl.insert_node(pos, NodeData::new(id, kind))
+                                            });
+                                            self.selected_node = Some(sid);
+                                        }
+                                    }
+                                });
+                            });
+                        }
+                    });
+
+                    ui.separator();
+                    ui.strong("Import GLSL / Shadertoy → Convert to Pulse WGSL Addon:");
+                    ui.horizontal(|ui| {
+                        ui.label("Name:");
+                        ui.text_edit_singleline(&mut self.addon_import_name);
+                    });
+                    ui.add(
+                        egui::TextEdit::multiline(&mut self.addon_import_glsl)
+                            .code_editor()
+                            .desired_width(f32::INFINITY)
+                            .desired_rows(5),
+                    );
+                    if ui.button("⚡ Convert GLSL → WGSL & Save to addons/").clicked() {
+                        let wgsl = convert_glsl_to_wgsl(&self.addon_import_glsl);
+                        let slug = self.addon_import_name.to_lowercase().replace(' ', "_");
+                        let manifest = AddonManifest {
+                            id: format!("user.{slug}"),
+                            name: self.addon_import_name.clone(),
+                            version: "0.1.0".into(),
+                            author: "User".into(),
+                            description: "Converted GLSL/Shadertoy Addon".into(),
+                            operators: vec![AddonOperatorDef {
+                                op_id: format!("user.{slug}.op"),
+                                label: self.addon_import_name.clone(),
+                                kind: AddonOpKind::TopFragment,
+                                code: wgsl,
+                                params: vec![AddonParamSpec {
+                                    name: "param0".into(),
+                                    default: 1.0,
+                                    min: 0.0,
+                                    max: 5.0,
+                                }],
+                            }],
+                        };
+                        match self.addons.save_addon_to_dir(std::path::Path::new("addons"), manifest) {
+                            Ok(()) => self.status_msg = format!("Saved addon user.{slug} to addons/"),
+                            Err(e) => self.status_msg = format!("Addon save error: {e}"),
+                        }
+                    }
+                });
+            self.show_addons_window = open;
+        }
+
+        ctx.request_repaint();
             return;
         }
 
@@ -387,6 +521,10 @@ impl eframe::App for PrismApp {
                         PresetKind::CustomWgslRhai,
                         PresetKind::PbrMesh3D,
                         PresetKind::ComputeKaleidoscope,
+                        PresetKind::InstaBlobTrack,
+                        PresetKind::InstaCurlFlow,
+                        PresetKind::InstaAsciiCrt,
+                        PresetKind::LiveInputStudio,
                     ] {
                         if ui.button(preset.name()).clicked() {
                             self.load_project(build_preset(preset));
@@ -398,6 +536,7 @@ impl eframe::App for PrismApp {
 
                 ui.separator();
                 ui.toggle_value(&mut self.show_op_dock, "◧ OP Dock");
+                ui.toggle_value(&mut self.show_addons_window, "🧩 Addons");
                 if ui.button("+ Add (Tab)").clicked() {
                     self.show_quick_add = !self.show_quick_add;
                     self.quick_add_query.clear();
@@ -650,6 +789,101 @@ impl eframe::App for PrismApp {
                 });
         }
 
+        // Addons & GLSL->WGSL Converter Window
+        if self.show_addons_window {
+            let mut open = self.show_addons_window;
+            egui::Window::new("🧩 Pulse Addons & Shader Importer")
+                .open(&mut open)
+                .default_width(480.0)
+                .show(&ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(&self.addons.last_status);
+                        if ui.button("↻ Reload addons/").clicked() {
+                            self.addons.scan_dir(std::path::Path::new("addons"));
+                        }
+                    });
+                    ui.separator();
+                    ui.strong("Installed Addons (click operator to spawn):");
+                    egui::ScrollArea::vertical().max_height(160.0).show(ui, |ui| {
+                        let addons_snap = self.addons.addons.clone();
+                        for addon in addons_snap {
+                            ui.group(|ui| {
+                                ui.label(format!("{} v{} by {}", addon.name, addon.version, addon.author));
+                                ui.horizontal_wrapped(|ui| {
+                                    for op in addon.operators {
+                                        if ui.button(format!("+ {}", op.label)).clicked() {
+                                            self.push_undo();
+                                            let id = self.next_node_id;
+                                            self.next_node_id += 1;
+                                            let kind = match op.kind {
+                                                AddonOpKind::TopFragment => NodeKind::AddonTop {
+                                                    op_id: op.op_id.clone(),
+                                                    label: op.label.clone(),
+                                                    wgsl_code: op.code.clone(),
+                                                    params: op.params.iter().map(|p| (p.name.clone(), p.default, p.min, p.max)).collect(),
+                                                },
+                                                AddonOpKind::TopCompute => NodeKind::ComputeShader {
+                                                    wgsl_code: op.code.clone(),
+                                                },
+                                                AddonOpKind::ChopRhai => NodeKind::RhaiScript {
+                                                    script: op.code.clone(),
+                                                },
+                                            };
+                                            let pos = egui::pos2((id as f32 * 35.0) % 320.0, (id as f32 * 20.0) % 220.0);
+                                            let sid = with_active_snarl(&mut self.snarl, &self.nav_path, |snarl| {
+                                                snarl.insert_node(pos, NodeData::new(id, kind))
+                                            });
+                                            self.selected_node = Some(sid);
+                                        }
+                                    }
+                                });
+                            });
+                        }
+                    });
+
+                    ui.separator();
+                    ui.strong("Import GLSL / Shadertoy → Convert to Pulse WGSL Addon:");
+                    ui.horizontal(|ui| {
+                        ui.label("Name:");
+                        ui.text_edit_singleline(&mut self.addon_import_name);
+                    });
+                    ui.add(
+                        egui::TextEdit::multiline(&mut self.addon_import_glsl)
+                            .code_editor()
+                            .desired_width(f32::INFINITY)
+                            .desired_rows(5),
+                    );
+                    if ui.button("⚡ Convert GLSL → WGSL & Save to addons/").clicked() {
+                        let wgsl = convert_glsl_to_wgsl(&self.addon_import_glsl);
+                        let slug = self.addon_import_name.to_lowercase().replace(' ', "_");
+                        let manifest = AddonManifest {
+                            id: format!("user.{slug}"),
+                            name: self.addon_import_name.clone(),
+                            version: "0.1.0".into(),
+                            author: "User".into(),
+                            description: "Converted GLSL/Shadertoy Addon".into(),
+                            operators: vec![AddonOperatorDef {
+                                op_id: format!("user.{slug}.op"),
+                                label: self.addon_import_name.clone(),
+                                kind: AddonOpKind::TopFragment,
+                                code: wgsl,
+                                params: vec![AddonParamSpec {
+                                    name: "param0".into(),
+                                    default: 1.0,
+                                    min: 0.0,
+                                    max: 5.0,
+                                }],
+                            }],
+                        };
+                        match self.addons.save_addon_to_dir(std::path::Path::new("addons"), manifest) {
+                            Ok(()) => self.status_msg = format!("Saved addon user.{slug} to addons/"),
+                            Err(e) => self.status_msg = format!("Addon save error: {e}"),
+                        }
+                    }
+                });
+            self.show_addons_window = open;
+        }
+
         ctx.request_repaint();
     }
 }
@@ -663,6 +897,10 @@ fn main() -> eframe::Result<()> {
         Some("custom") => PresetKind::CustomWgslRhai,
         Some("pbr") => PresetKind::PbrMesh3D,
         Some("compute") => PresetKind::ComputeKaleidoscope,
+        Some("blob") => PresetKind::InstaBlobTrack,
+        Some("curl") => PresetKind::InstaCurlFlow,
+        Some("ascii") => PresetKind::InstaAsciiCrt,
+        Some("live") => PresetKind::LiveInputStudio,
         _ => PresetKind::FeedbackFluid,
     };
 

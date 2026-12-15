@@ -1,3 +1,4 @@
+use pulse::engine::addons::{convert_glsl_to_wgsl, AddonRegistry, PulseAddon, PulseCyberPackAddon};
 use pulse::engine::project::{build_preset, PresetKind, ProjectFile};
 use pulse::engine::shader::{validate_wgsl, COMPUTE_PREAMBLE, TOP_PREAMBLE};
 use pulse::nodes::chop::{evaluate_chop_node, ChopRuntime};
@@ -25,6 +26,10 @@ fn all_builtin_wgsl_shaders_validate_with_naga() {
         ("chromakey", SHADER_CHROMA_KEY),
         ("lookup", SHADER_LOOKUP),
         ("mirror", SHADER_MIRROR),
+        ("blobtrack", SHADER_BLOB_TRACK),
+        ("crtglitch", SHADER_CRT_GLITCH),
+        ("ascii", SHADER_ASCII_HALFTONE),
+        ("curlparticles", SHADER_CURL_PARTICLES),
         ("blur", SHADER_BLUR),
         ("edge", SHADER_EDGE),
         ("feedback", SHADER_FEEDBACK),
@@ -75,6 +80,10 @@ fn presets_serialize_and_deserialize_clean_json() {
         PresetKind::CustomWgslRhai,
         PresetKind::PbrMesh3D,
         PresetKind::ComputeKaleidoscope,
+        PresetKind::InstaBlobTrack,
+        PresetKind::InstaCurlFlow,
+        PresetKind::InstaAsciiCrt,
+        PresetKind::LiveInputStudio,
     ] {
         let proj = build_preset(preset);
         let json = serde_json::to_string_pretty(&proj).expect("serialize preset");
@@ -228,4 +237,20 @@ fn chop_sop_mat_and_rhai_evaluation_work_without_panics() {
         None,
     );
     assert!(dat_rt.errors.contains_key(&4));
+}
+
+#[test]
+fn addons_and_glsl_converter_validate_with_naga() {
+    let reg = AddonRegistry::new();
+    assert!(!reg.addons.is_empty());
+    let cyber = PulseCyberPackAddon.manifest();
+    for op in cyber.operators {
+        let full = format!("{TOP_PREAMBLE}\n{}", op.code);
+        assert!(validate_wgsl(&full).is_ok(), "Addon op {} failed naga", op.op_id);
+    }
+
+    let glsl = "vec3 col = 0.5 + 0.5 * cos(iTime + uv.xyx + vec3(0.0, 2.0, 4.0));\nreturn vec4(col, 1.0);";
+    let wgsl = convert_glsl_to_wgsl(glsl);
+    let full = format!("{TOP_PREAMBLE}\n{wgsl}");
+    assert!(validate_wgsl(&full).is_ok(), "Converted GLSL failed naga: {wgsl}");
 }

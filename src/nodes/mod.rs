@@ -327,6 +327,34 @@ pub enum NodeKind {
         angle_deg: f32,
         zoom: f32,
     },
+    BlobTrack {
+        threshold: f32,
+        box_scale: f32,
+        bg_mix: f32,
+    },
+    CrtGlitch {
+        rgb_split: f32,
+        glitch: f32,
+        scanlines: f32,
+        curvature: f32,
+    },
+    AsciiHalftone {
+        density: f32,
+        contrast: f32,
+        monochrome: bool,
+    },
+    CurlParticles {
+        speed: f32,
+        turbulence: f32,
+        particle_size: f32,
+        energy: f32,
+    },
+    AddonTop {
+        op_id: String,
+        label: String,
+        wgsl_code: String,
+        params: Vec<(String, f32, f32, f32)>, // (name, val, min, max)
+    },
     Blur {
         radius: f32,
         passes: u32,
@@ -568,7 +596,10 @@ pub struct NodeData {
 
 impl NodeData {
     pub fn new(id: u64, kind: NodeKind) -> Self {
-        let name = kind.default_name().to_string();
+        let name = match &kind {
+            NodeKind::AddonTop { label, .. } => label.clone(),
+            _ => kind.default_name().to_string(),
+        };
         Self {
             id,
             name,
@@ -610,6 +641,11 @@ impl NodeKind {
             | NodeKind::ChromaKey { .. }
             | NodeKind::LookupTop { .. }
             | NodeKind::MirrorTop { .. }
+            | NodeKind::BlobTrack { .. }
+            | NodeKind::CrtGlitch { .. }
+            | NodeKind::AsciiHalftone { .. }
+            | NodeKind::CurlParticles { .. }
+            | NodeKind::AddonTop { .. }
             | NodeKind::Blur { .. }
             | NodeKind::Edge { .. }
             | NodeKind::Feedback { .. }
@@ -683,6 +719,11 @@ impl NodeKind {
             NodeKind::ChromaKey { .. } => "Chroma Key TOP",
             NodeKind::LookupTop { .. } => "Lookup LUT TOP",
             NodeKind::MirrorTop { .. } => "Kaleidoscope TOP",
+            NodeKind::BlobTrack { .. } => "Blob Track TOP",
+            NodeKind::CrtGlitch { .. } => "CRT / Glitch TOP",
+            NodeKind::AsciiHalftone { .. } => "ASCII / Halftone TOP",
+            NodeKind::CurlParticles { .. } => "Curl Particles TOP",
+            NodeKind::AddonTop { .. } => "Addon TOP",
             NodeKind::Blur { .. } => "Blur TOP",
             NodeKind::Edge { .. } => "Edge TOP",
             NodeKind::Feedback { .. } => "Feedback TOP",
@@ -749,6 +790,7 @@ impl NodeKind {
             | NodeKind::MovieFileOut { .. }
             | NodeKind::Noise { .. }
             | NodeKind::Ramp { .. }
+            | NodeKind::CurlParticles { .. }
             | NodeKind::Webcam { .. } => vec![],
 
             NodeKind::Transform { .. }
@@ -756,6 +798,9 @@ impl NodeKind {
             | NodeKind::HsvAdjust { .. }
             | NodeKind::ChromaKey { .. }
             | NodeKind::MirrorTop { .. }
+            | NodeKind::BlobTrack { .. }
+            | NodeKind::CrtGlitch { .. }
+            | NodeKind::AsciiHalftone { .. }
             | NodeKind::Blur { .. }
             | NodeKind::Edge { .. }
             | NodeKind::Feedback { .. }
@@ -773,7 +818,9 @@ impl NodeKind {
                 PinSpec { name: "src", family: PinFamily::Top },
                 PinSpec { name: "disp", family: PinFamily::Top },
             ],
-            NodeKind::CustomShader { .. } | NodeKind::ComputeShader { .. } => vec![
+            NodeKind::CustomShader { .. }
+            | NodeKind::ComputeShader { .. }
+            | NodeKind::AddonTop { .. } => vec![
                 PinSpec { name: "in0", family: PinFamily::Top },
                 PinSpec { name: "in1", family: PinFamily::Top },
             ],
@@ -878,6 +925,11 @@ impl NodeKind {
             | NodeKind::ChromaKey { .. }
             | NodeKind::LookupTop { .. }
             | NodeKind::MirrorTop { .. }
+            | NodeKind::BlobTrack { .. }
+            | NodeKind::CrtGlitch { .. }
+            | NodeKind::AsciiHalftone { .. }
+            | NodeKind::CurlParticles { .. }
+            | NodeKind::AddonTop { .. }
             | NodeKind::Blur { .. }
             | NodeKind::Edge { .. }
             | NodeKind::Feedback { .. }

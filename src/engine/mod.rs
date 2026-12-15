@@ -1,3 +1,4 @@
+pub mod addons;
 pub mod graph;
 pub mod project;
 pub mod shader;

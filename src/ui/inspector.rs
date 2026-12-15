@@ -250,6 +250,68 @@ pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
             bound_slider(ui, "Angle", "angle", angle_deg, -180.0..=180.0, bindings);
             bound_slider(ui, "Zoom", "zoom", zoom, 0.2..=4.0, bindings);
         }
+        NodeKind::BlobTrack {
+            threshold,
+            box_scale,
+            bg_mix,
+        } => {
+            bound_slider(ui, "Threshold", "threshold", threshold, 0.05..=0.95, bindings);
+            bound_slider(ui, "Box Scale", "box_scale", box_scale, 0.2..=1.5, bindings);
+            bound_slider(ui, "BG Mix", "bg_mix", bg_mix, 0.0..=1.0, bindings);
+        }
+        NodeKind::CrtGlitch {
+            rgb_split,
+            glitch,
+            scanlines,
+            curvature,
+        } => {
+            bound_slider(ui, "RGB Split", "rgb_split", rgb_split, 0.0..=0.05, bindings);
+            bound_slider(ui, "Glitch", "glitch", glitch, 0.0..=1.0, bindings);
+            bound_slider(ui, "Scanlines", "scanlines", scanlines, 0.0..=1.0, bindings);
+            bound_slider(ui, "Curvature", "curvature", curvature, 0.0..=0.5, bindings);
+        }
+        NodeKind::AsciiHalftone {
+            density,
+            contrast,
+            monochrome,
+        } => {
+            bound_slider(ui, "Density", "density", density, 12.0..=140.0, bindings);
+            bound_slider(ui, "Contrast", "contrast", contrast, 0.2..=3.0, bindings);
+            ui.checkbox(monochrome, "Matrix Monochrome");
+        }
+        NodeKind::CurlParticles {
+            speed,
+            turbulence,
+            particle_size,
+            energy,
+        } => {
+            bound_slider(ui, "Speed", "speed", speed, 0.1..=5.0, bindings);
+            bound_slider(ui, "Turbulence", "turbulence", turbulence, 0.1..=4.0, bindings);
+            bound_slider(ui, "Size", "particle_size", particle_size, 0.004..=0.06, bindings);
+            bound_slider(ui, "Audio Energy", "energy", energy, 0.0..=3.0, bindings);
+        }
+        NodeKind::AddonTop {
+            op_id,
+            label: _,
+            wgsl_code,
+            params,
+        } => {
+            ui.label(format!("Addon Op: {op_id}"));
+            for (pname, pval, pmin, pmax) in params.iter_mut() {
+                bound_slider(ui, pname, pname, pval, *pmin..=*pmax, bindings);
+            }
+            if let Some(err) = engine.shaders.shader_errors.get(&node.id) {
+                ui.colored_label(Color32::from_rgb(248, 113, 113), err);
+            }
+            egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
+                ui.add(
+                    egui::TextEdit::multiline(wgsl_code)
+                        .code_editor()
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(10),
+                );
+            });
+        }
         NodeKind::Blur { radius, passes } => {
             bound_slider(ui, "Radius", "radius", radius, 0.0..=12.0, bindings);
             ui.add(egui::Slider::new(passes, 1..=4).text("Passes"));

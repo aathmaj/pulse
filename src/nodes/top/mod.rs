@@ -608,6 +608,72 @@ pub fn render_top_node(
             ];
             ("builtin:mirror".to_string(), SHADER_MIRROR, None)
         }
+        NodeKind::BlobTrack {
+            threshold,
+            box_scale,
+            bg_mix,
+        } => {
+            uniforms.p0 = [
+                get_p("threshold", *threshold),
+                get_p("box_scale", *box_scale),
+                get_p("bg_mix", *bg_mix),
+                0.0,
+            ];
+            ("builtin:blobtrack".to_string(), SHADER_BLOB_TRACK, None)
+        }
+        NodeKind::CrtGlitch {
+            rgb_split,
+            glitch,
+            scanlines,
+            curvature,
+        } => {
+            uniforms.p0 = [
+                get_p("rgb_split", *rgb_split),
+                get_p("glitch", *glitch),
+                get_p("scanlines", *scanlines),
+                get_p("curvature", *curvature),
+            ];
+            ("builtin:crtglitch".to_string(), SHADER_CRT_GLITCH, None)
+        }
+        NodeKind::AsciiHalftone {
+            density,
+            contrast,
+            monochrome,
+        } => {
+            uniforms.p0 = [
+                get_p("density", *density),
+                get_p("contrast", *contrast),
+                if *monochrome { 1.0 } else { 0.0 },
+                0.0,
+            ];
+            ("builtin:ascii".to_string(), SHADER_ASCII_HALFTONE, None)
+        }
+        NodeKind::CurlParticles {
+            speed,
+            turbulence,
+            particle_size,
+            energy,
+        } => {
+            uniforms.p0 = [
+                get_p("speed", *speed),
+                get_p("turbulence", *turbulence),
+                get_p("particle_size", *particle_size),
+                get_p("energy", *energy),
+            ];
+            ("builtin:curlparticles".to_string(), SHADER_CURL_PARTICLES, None)
+        }
+        NodeKind::AddonTop {
+            op_id,
+            label: _,
+            wgsl_code,
+            params,
+        } => {
+            if let Some(p) = params.get(0) { uniforms.p0[0] = get_p(&p.0, p.1); }
+            if let Some(p) = params.get(1) { uniforms.p0[1] = get_p(&p.0, p.1); }
+            if let Some(p) = params.get(2) { uniforms.p0[2] = get_p(&p.0, p.1); }
+            if let Some(p) = params.get(3) { uniforms.p0[3] = get_p(&p.0, p.1); }
+            (format!("addon:{op_id}:{node_id}"), wgsl_code.as_str(), Some(node_id))
+        }
         NodeKind::Blur { radius, passes: _ } => {
             uniforms.p0 = [get_p("radius", *radius), 0.0, 0.0, 0.0];
             ("builtin:blur".to_string(), SHADER_BLUR, None)
