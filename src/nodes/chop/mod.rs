@@ -325,6 +325,27 @@ pub fn evaluate_chop_node(
                 ("rmb".into(), rt.mouse_state[3]),
             ],
         },
+        NodeKind::HandTrackChop { animate, speed } => {
+            let t = time * get_p("speed", *speed);
+            let (ax, ay, bx, by) = if *animate {
+                (
+                    0.56 + 0.08 * (t * 0.9).sin(),
+                    0.26 + 0.06 * (t * 1.3).cos(),
+                    0.42 + 0.09 * (t * 1.1).cos(),
+                    0.72 + 0.07 * (t * 0.8).sin(),
+                )
+            } else {
+                (rt.mouse_state[0], rt.mouse_state[1], 1.0 - rt.mouse_state[0], 1.0 - rt.mouse_state[1])
+            };
+            ChopData {
+                channels: vec![
+                    ("handA_x".into(), ax),
+                    ("handA_y".into(), ay),
+                    ("handB_x".into(), bx),
+                    ("handB_y".into(), by),
+                ],
+            }
+        }
         NodeKind::MergeChop => {
             let mut channels = input.map(|c| c.channels.clone()).unwrap_or_default();
             if let Some(b) = input2 {

@@ -188,6 +188,7 @@ impl GraphEngine {
                 | NodeKind::TrailChop { .. }
                 | NodeKind::TimelineChop { .. }
                 | NodeKind::MouseChop
+                | NodeKind::HandTrackChop { .. }
                 | NodeKind::MergeChop
                 | NodeKind::ChopNoise { .. }
                 | NodeKind::Midi { .. }

@@ -30,6 +30,11 @@ fn all_builtin_wgsl_shaders_validate_with_naga() {
         ("crtglitch", SHADER_CRT_GLITCH),
         ("ascii", SHADER_ASCII_HALFTONE),
         ("curlparticles", SHADER_CURL_PARTICLES),
+        ("featuretrack", SHADER_FEATURE_TRACK),
+        ("quadwarp", SHADER_QUAD_WARP),
+        ("slitscan", SHADER_SLIT_SCAN),
+        ("reactionfluid", SHADER_REACTION_FLUID),
+        ("constellation", SHADER_CONSTELLATION),
         ("blur", SHADER_BLUR),
         ("edge", SHADER_EDGE),
         ("feedback", SHADER_FEEDBACK),
@@ -84,6 +89,10 @@ fn presets_serialize_and_deserialize_clean_json() {
         PresetKind::InstaCurlFlow,
         PresetKind::InstaAsciiCrt,
         PresetKind::LiveInputStudio,
+        PresetKind::ViralChromaticStreaks,
+        PresetKind::ViralHandConstellation,
+        PresetKind::ViralQuadSlitPortal,
+        PresetKind::ViralFeatureIds,
     ] {
         let proj = build_preset(preset);
         let json = serde_json::to_string_pretty(&proj).expect("serialize preset");

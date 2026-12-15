@@ -34,6 +34,10 @@ pub enum PresetKind {
     InstaCurlFlow,
     InstaAsciiCrt,
     LiveInputStudio,
+    ViralChromaticStreaks,
+    ViralHandConstellation,
+    ViralQuadSlitPortal,
+    ViralFeatureIds,
 }
 
 impl PresetKind {
@@ -48,6 +52,10 @@ impl PresetKind {
             PresetKind::InstaCurlFlow => "Insta: Curl Flow-Field Trails",
             PresetKind::InstaAsciiCrt => "Insta: Kinetic ASCII + CRT",
             PresetKind::LiveInputStudio => "Live Input (Webcam + Audio FFT)",
+            PresetKind::ViralChromaticStreaks => "Viral 1: Chromatic Fluid Streaks",
+            PresetKind::ViralHandConstellation => "Viral 2: Hand Constellation Web",
+            PresetKind::ViralQuadSlitPortal => "Viral 3: Quad-Warp Slit Portal",
+            PresetKind::ViralFeatureIds => "Viral 4: Dense Feature ID Track",
         }
     }
 }
@@ -944,6 +952,190 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
             snarl.connect(OutPinId { node: noise_s, output: 0 }, InPinId { node: disp_s, input: 1 });
             snarl.connect(OutPinId { node: disp_s, output: 0 }, InPinId { node: blob_s, input: 0 });
             snarl.connect(OutPinId { node: blob_s, output: 0 }, InPinId { node: out_s, input: 0 });
+        }
+
+        PresetKind::ViralChromaticStreaks => {
+            let (rf_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::ReactionFluid {
+                    swirl: 4.2,
+                    dispersion: 0.35,
+                    contrast: 2.4,
+                    speed: 1.5,
+                },
+                egui::pos2(-120.0, 0.0),
+            );
+            let (crt_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::CrtGlitch {
+                    rgb_split: 0.014,
+                    glitch: 0.12,
+                    scanlines: 0.18,
+                    curvature: 0.08,
+                },
+                egui::pos2(200.0, 0.0),
+            );
+            let (out_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Out {
+                    fullscreen_monitor: false,
+                    share_spout_ndi: false,
+                },
+                egui::pos2(520.0, 0.0),
+            );
+            snarl.connect(OutPinId { node: rf_s, output: 0 }, InPinId { node: crt_s, input: 0 });
+            snarl.connect(OutPinId { node: crt_s, output: 0 }, InPinId { node: out_s, input: 0 });
+        }
+
+        PresetKind::ViralHandConstellation => {
+            let (hand_s, hand_id) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::HandTrackChop {
+                    animate: true,
+                    speed: 1.2,
+                },
+                egui::pos2(-280.0, -160.0),
+            );
+            let _ = hand_s;
+            let (ramp_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Ramp {
+                    angle: 15.0,
+                    phase: 0.0,
+                    color_a: [0.12, 0.14, 0.22, 1.0],
+                    color_b: [0.22, 0.24, 0.32, 1.0],
+                },
+                egui::pos2(-20.0, 20.0),
+            );
+            let (con_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Constellation {
+                    bg_mix: 0.9,
+                    spread: 0.14,
+                    web_alpha: 0.9,
+                    hand_a: [0.58, 0.28],
+                    hand_b: [0.42, 0.72],
+                },
+                egui::pos2(280.0, 20.0),
+            );
+            snarl[con_s].bindings.insert("ax".into(), ParamBinding { source_node_id: hand_id, channel_index: 0, channel_name: "handA_x".into(), scale: 1.0, offset: 0.0 });
+            snarl[con_s].bindings.insert("ay".into(), ParamBinding { source_node_id: hand_id, channel_index: 1, channel_name: "handA_y".into(), scale: 1.0, offset: 0.0 });
+            snarl[con_s].bindings.insert("bx".into(), ParamBinding { source_node_id: hand_id, channel_index: 2, channel_name: "handB_x".into(), scale: 1.0, offset: 0.0 });
+            snarl[con_s].bindings.insert("by".into(), ParamBinding { source_node_id: hand_id, channel_index: 3, channel_name: "handB_y".into(), scale: 1.0, offset: 0.0 });
+
+            let (out_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Out {
+                    fullscreen_monitor: false,
+                    share_spout_ndi: false,
+                },
+                egui::pos2(580.0, 20.0),
+            );
+            snarl.connect(OutPinId { node: ramp_s, output: 0 }, InPinId { node: con_s, input: 0 });
+            snarl.connect(OutPinId { node: con_s, output: 0 }, InPinId { node: out_s, input: 0 });
+        }
+
+        PresetKind::ViralQuadSlitPortal => {
+            let (slit_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::SlitScan {
+                    speed: 2.2,
+                    slices: 32.0,
+                    stretch: 0.12,
+                    rgb_disp: 0.015,
+                },
+                egui::pos2(40.0, -80.0),
+            );
+            let (ramp_fg, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Ramp {
+                    angle: 45.0,
+                    phase: 0.0,
+                    color_a: [0.1, 0.9, 0.45, 1.0],
+                    color_b: [0.95, 0.45, 0.1, 1.0],
+                },
+                egui::pos2(-240.0, -80.0),
+            );
+            let (bg_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Ramp {
+                    angle: 120.0,
+                    phase: 0.0,
+                    color_a: [0.06, 0.08, 0.16, 1.0],
+                    color_b: [0.18, 0.14, 0.35, 1.0],
+                },
+                egui::pos2(40.0, 120.0),
+            );
+            let (qw_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::QuadWarp {
+                    tl: [0.30, 0.34],
+                    tr: [0.82, 0.24],
+                    br: [0.74, 0.68],
+                    bl: [0.34, 0.50],
+                },
+                egui::pos2(340.0, 20.0),
+            );
+            let (out_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Out {
+                    fullscreen_monitor: false,
+                    share_spout_ndi: false,
+                },
+                egui::pos2(640.0, 20.0),
+            );
+            snarl.connect(OutPinId { node: ramp_fg, output: 0 }, InPinId { node: slit_s, input: 0 });
+            snarl.connect(OutPinId { node: slit_s, output: 0 }, InPinId { node: qw_s, input: 0 });
+            snarl.connect(OutPinId { node: bg_s, output: 0 }, InPinId { node: qw_s, input: 1 });
+            snarl.connect(OutPinId { node: qw_s, output: 0 }, InPinId { node: out_s, input: 0 });
+        }
+
+        PresetKind::ViralFeatureIds => {
+            let (part_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::CurlParticles {
+                    speed: 1.2,
+                    turbulence: 1.6,
+                    particle_size: 0.028,
+                    energy: 0.8,
+                },
+                egui::pos2(-40.0, 0.0),
+            );
+            let (ft_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::FeatureTrack {
+                    threshold: 0.22,
+                    density: 20.0,
+                    show_lines: true,
+                    bg_mix: 0.75,
+                },
+                egui::pos2(260.0, 0.0),
+            );
+            let (out_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Out {
+                    fullscreen_monitor: false,
+                    share_spout_ndi: false,
+                },
+                egui::pos2(560.0, 0.0),
+            );
+            snarl.connect(OutPinId { node: part_s, output: 0 }, InPinId { node: ft_s, input: 0 });
+            snarl.connect(OutPinId { node: ft_s, output: 0 }, InPinId { node: out_s, input: 0 });
         }
     }
 

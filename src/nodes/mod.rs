@@ -349,6 +349,37 @@ pub enum NodeKind {
         particle_size: f32,
         energy: f32,
     },
+    FeatureTrack {
+        threshold: f32,
+        density: f32,
+        show_lines: bool,
+        bg_mix: f32,
+    },
+    QuadWarp {
+        tl: [f32; 2],
+        tr: [f32; 2],
+        br: [f32; 2],
+        bl: [f32; 2],
+    },
+    SlitScan {
+        speed: f32,
+        slices: f32,
+        stretch: f32,
+        rgb_disp: f32,
+    },
+    ReactionFluid {
+        swirl: f32,
+        dispersion: f32,
+        contrast: f32,
+        speed: f32,
+    },
+    Constellation {
+        bg_mix: f32,
+        spread: f32,
+        web_alpha: f32,
+        hand_a: [f32; 2],
+        hand_b: [f32; 2],
+    },
     AddonTop {
         op_id: String,
         label: String,
@@ -442,6 +473,10 @@ pub enum NodeKind {
         bpm: f32,
     },
     MouseChop,
+    HandTrackChop {
+        animate: bool,
+        speed: f32,
+    },
     MergeChop,
     ChopNoise {
         frequency: f32,
@@ -645,6 +680,11 @@ impl NodeKind {
             | NodeKind::CrtGlitch { .. }
             | NodeKind::AsciiHalftone { .. }
             | NodeKind::CurlParticles { .. }
+            | NodeKind::FeatureTrack { .. }
+            | NodeKind::QuadWarp { .. }
+            | NodeKind::SlitScan { .. }
+            | NodeKind::ReactionFluid { .. }
+            | NodeKind::Constellation { .. }
             | NodeKind::AddonTop { .. }
             | NodeKind::Blur { .. }
             | NodeKind::Edge { .. }
@@ -667,6 +707,7 @@ impl NodeKind {
             | NodeKind::TrailChop { .. }
             | NodeKind::TimelineChop { .. }
             | NodeKind::MouseChop
+            | NodeKind::HandTrackChop { .. }
             | NodeKind::MergeChop
             | NodeKind::ChopNoise { .. }
             | NodeKind::Midi { .. }
@@ -723,6 +764,11 @@ impl NodeKind {
             NodeKind::CrtGlitch { .. } => "CRT / Glitch TOP",
             NodeKind::AsciiHalftone { .. } => "ASCII / Halftone TOP",
             NodeKind::CurlParticles { .. } => "Curl Particles TOP",
+            NodeKind::FeatureTrack { .. } => "Feature ID Track TOP",
+            NodeKind::QuadWarp { .. } => "Quad Warp / CornerPin TOP",
+            NodeKind::SlitScan { .. } => "Slit-Scan TOP",
+            NodeKind::ReactionFluid { .. } => "Chromatic Fluid TOP",
+            NodeKind::Constellation { .. } => "Hand Constellation TOP",
             NodeKind::AddonTop { .. } => "Addon TOP",
             NodeKind::Blur { .. } => "Blur TOP",
             NodeKind::Edge { .. } => "Edge TOP",
@@ -745,6 +791,7 @@ impl NodeKind {
             NodeKind::TrailChop { .. } => "Trail Scope CHOP",
             NodeKind::TimelineChop { .. } => "Timeline CHOP",
             NodeKind::MouseChop => "Mouse CHOP",
+            NodeKind::HandTrackChop { .. } => "Hand Track CHOP",
             NodeKind::MergeChop => "Merge CHOP",
             NodeKind::ChopNoise { .. } => "Noise CHOP",
             NodeKind::Midi { .. } => "MIDI In CHOP",
@@ -791,6 +838,7 @@ impl NodeKind {
             | NodeKind::Noise { .. }
             | NodeKind::Ramp { .. }
             | NodeKind::CurlParticles { .. }
+            | NodeKind::ReactionFluid { .. }
             | NodeKind::Webcam { .. } => vec![],
 
             NodeKind::Transform { .. }
@@ -799,6 +847,9 @@ impl NodeKind {
             | NodeKind::ChromaKey { .. }
             | NodeKind::MirrorTop { .. }
             | NodeKind::BlobTrack { .. }
+            | NodeKind::FeatureTrack { .. }
+            | NodeKind::SlitScan { .. }
+            | NodeKind::Constellation { .. }
             | NodeKind::CrtGlitch { .. }
             | NodeKind::AsciiHalftone { .. }
             | NodeKind::Blur { .. }
@@ -810,7 +861,7 @@ impl NodeKind {
                 family: PinFamily::Top,
             }],
 
-            NodeKind::Composite { .. } | NodeKind::LookupTop { .. } => vec![
+            NodeKind::Composite { .. } | NodeKind::LookupTop { .. } | NodeKind::QuadWarp { .. } => vec![
                 PinSpec { name: "a", family: PinFamily::Top },
                 PinSpec { name: "b", family: PinFamily::Top },
             ],
@@ -838,6 +889,7 @@ impl NodeKind {
             | NodeKind::ChopNoise { .. }
             | NodeKind::TimelineChop { .. }
             | NodeKind::MouseChop
+            | NodeKind::HandTrackChop { .. }
             | NodeKind::Midi { .. }
             | NodeKind::Osc { .. } => vec![],
             NodeKind::Math { .. }
@@ -929,6 +981,11 @@ impl NodeKind {
             | NodeKind::CrtGlitch { .. }
             | NodeKind::AsciiHalftone { .. }
             | NodeKind::CurlParticles { .. }
+            | NodeKind::FeatureTrack { .. }
+            | NodeKind::QuadWarp { .. }
+            | NodeKind::SlitScan { .. }
+            | NodeKind::ReactionFluid { .. }
+            | NodeKind::Constellation { .. }
             | NodeKind::AddonTop { .. }
             | NodeKind::Blur { .. }
             | NodeKind::Edge { .. }
@@ -954,6 +1011,7 @@ impl NodeKind {
             | NodeKind::TrailChop { .. }
             | NodeKind::TimelineChop { .. }
             | NodeKind::MouseChop
+            | NodeKind::HandTrackChop { .. }
             | NodeKind::MergeChop
             | NodeKind::ChopNoise { .. }
             | NodeKind::Midi { .. }

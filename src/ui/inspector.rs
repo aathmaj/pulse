@@ -290,6 +290,64 @@ pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
             bound_slider(ui, "Size", "particle_size", particle_size, 0.004..=0.06, bindings);
             bound_slider(ui, "Audio Energy", "energy", energy, 0.0..=3.0, bindings);
         }
+        NodeKind::FeatureTrack {
+            threshold,
+            density,
+            show_lines,
+            bg_mix,
+        } => {
+            bound_slider(ui, "Threshold", "threshold", threshold, 0.05..=0.95, bindings);
+            bound_slider(ui, "Grid Density", "density", density, 12.0..=48.0, bindings);
+            ui.checkbox(show_lines, "Connecting Lines");
+            bound_slider(ui, "BG Mix", "bg_mix", bg_mix, 0.0..=1.0, bindings);
+        }
+        NodeKind::QuadWarp { tl, tr, br, bl } => {
+            bound_slider(ui, "TL X", "tl_x", &mut tl[0], 0.0..=1.0, bindings);
+            bound_slider(ui, "TL Y", "tl_y", &mut tl[1], 0.0..=1.0, bindings);
+            bound_slider(ui, "TR X", "tr_x", &mut tr[0], 0.0..=1.0, bindings);
+            bound_slider(ui, "TR Y", "tr_y", &mut tr[1], 0.0..=1.0, bindings);
+            bound_slider(ui, "BR X", "br_x", &mut br[0], 0.0..=1.0, bindings);
+            bound_slider(ui, "BR Y", "br_y", &mut br[1], 0.0..=1.0, bindings);
+            bound_slider(ui, "BL X", "bl_x", &mut bl[0], 0.0..=1.0, bindings);
+            bound_slider(ui, "BL Y", "bl_y", &mut bl[1], 0.0..=1.0, bindings);
+        }
+        NodeKind::SlitScan {
+            speed,
+            slices,
+            stretch,
+            rgb_disp,
+        } => {
+            bound_slider(ui, "Speed", "speed", speed, 0.0..=6.0, bindings);
+            bound_slider(ui, "Slices", "slices", slices, 4.0..=120.0, bindings);
+            bound_slider(ui, "Stretch", "stretch", stretch, 0.0..=0.4, bindings);
+            bound_slider(ui, "RGB Disp", "rgb_disp", rgb_disp, 0.0..=0.05, bindings);
+        }
+        NodeKind::ReactionFluid {
+            swirl,
+            dispersion,
+            contrast,
+            speed,
+        } => {
+            bound_slider(ui, "Swirl", "swirl", swirl, 0.0..=8.0, bindings);
+            bound_slider(ui, "Dispersion", "dispersion", dispersion, 0.0..=1.0, bindings);
+            bound_slider(ui, "Contrast", "contrast", contrast, 0.5..=5.0, bindings);
+            bound_slider(ui, "Speed", "speed", speed, 0.0..=4.0, bindings);
+        }
+        NodeKind::Constellation {
+            bg_mix,
+            spread,
+            web_alpha,
+            hand_a,
+            hand_b,
+        } => {
+            bound_slider(ui, "BG Mix", "bg_mix", bg_mix, 0.0..=1.0, bindings);
+            bound_slider(ui, "Hand Spread", "spread", spread, 0.05..=0.35, bindings);
+            bound_slider(ui, "Web Alpha", "web_alpha", web_alpha, 0.0..=1.0, bindings);
+            bound_slider(ui, "Hand A X", "ax", &mut hand_a[0], 0.0..=1.0, bindings);
+            bound_slider(ui, "Hand A Y", "ay", &mut hand_a[1], 0.0..=1.0, bindings);
+            bound_slider(ui, "Hand B X", "bx", &mut hand_b[0], 0.0..=1.0, bindings);
+            bound_slider(ui, "Hand B Y", "by", &mut hand_b[1], 0.0..=1.0, bindings);
+        }
         NodeKind::AddonTop {
             op_id,
             label: _,
@@ -496,6 +554,10 @@ pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
         }
         NodeKind::MouseChop | NodeKind::MergeChop | NodeKind::MergeSop => {
             ui.weak("No parameters.");
+        }
+        NodeKind::HandTrackChop { animate, speed } => {
+            ui.checkbox(animate, "Animate Dual Hands");
+            bound_slider(ui, "Speed", "speed", speed, 0.1..=4.0, bindings);
         }
         NodeKind::CopySop {
             count,

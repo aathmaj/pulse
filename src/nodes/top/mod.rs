@@ -662,6 +662,80 @@ pub fn render_top_node(
             ];
             ("builtin:curlparticles".to_string(), SHADER_CURL_PARTICLES, None)
         }
+        NodeKind::FeatureTrack {
+            threshold,
+            density,
+            show_lines,
+            bg_mix,
+        } => {
+            uniforms.p0 = [
+                get_p("threshold", *threshold),
+                get_p("density", *density),
+                if *show_lines { 1.0 } else { 0.0 },
+                get_p("bg_mix", *bg_mix),
+            ];
+            ("builtin:featuretrack".to_string(), SHADER_FEATURE_TRACK, None)
+        }
+        NodeKind::QuadWarp { tl, tr, br, bl } => {
+            uniforms.p0 = [
+                get_p("tl_x", tl[0]),
+                get_p("tl_y", tl[1]),
+                get_p("tr_x", tr[0]),
+                get_p("tr_y", tr[1]),
+            ];
+            uniforms.p1 = [
+                get_p("br_x", br[0]),
+                get_p("br_y", br[1]),
+                get_p("bl_x", bl[0]),
+                get_p("bl_y", bl[1]),
+            ];
+            ("builtin:quadwarp".to_string(), SHADER_QUAD_WARP, None)
+        }
+        NodeKind::SlitScan {
+            speed,
+            slices,
+            stretch,
+            rgb_disp,
+        } => {
+            uniforms.p0 = [
+                get_p("speed", *speed),
+                get_p("slices", *slices),
+                get_p("stretch", *stretch),
+                get_p("rgb_disp", *rgb_disp),
+            ];
+            ("builtin:slitscan".to_string(), SHADER_SLIT_SCAN, None)
+        }
+        NodeKind::ReactionFluid {
+            swirl,
+            dispersion,
+            contrast,
+            speed,
+        } => {
+            uniforms.p0 = [
+                get_p("swirl", *swirl),
+                get_p("dispersion", *dispersion),
+                get_p("contrast", *contrast),
+                get_p("speed", *speed),
+            ];
+            ("builtin:reactionfluid".to_string(), SHADER_REACTION_FLUID, None)
+        }
+        NodeKind::Constellation {
+            bg_mix,
+            spread,
+            web_alpha,
+            hand_a,
+            hand_b,
+        } => {
+            uniforms.p0 = [
+                get_p("bg_mix", *bg_mix),
+                get_p("spread", *spread),
+                get_p("web_alpha", *web_alpha),
+                0.0,
+            ];
+            uniforms.p1 = [get_p("ax", hand_a[0]), get_p("ay", hand_a[1]), 0.0, 0.0];
+            uniforms.p2 = [get_p("bx", hand_b[0]), get_p("by", hand_b[1]), 0.0, 0.0];
+            ("builtin:constellation".to_string(), SHADER_CONSTELLATION, None)
+        }
         NodeKind::AddonTop {
             op_id,
             label: _,

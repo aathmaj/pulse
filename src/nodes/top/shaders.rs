@@ -450,3 +450,245 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(col, 1.0);
 }
 "#;
+
+// Image 4: Dense Feature Point Tracking with tiny white squares, 4-digit numeric IDs & connecting lines
+pub const SHADER_FEATURE_TRACK: &str = r#"
+fn digit_bit(d: i32, px: i32, py: i32) -> f32 {
+    if (px < 0 || px >= 3 || py < 0 || py >= 5) { return 0.0; }
+    // 3x5 bitmap font packed into 15 bits per digit (0..9)
+    var bits: i32 = 0;
+    if (d == 0) { bits = 31599; }
+    else if (d == 1) { bits = 11415; }
+    else if (d == 2) { bits = 29671; }
+    else if (d == 3) { bits = 29647; }
+    else if (d == 4) { bits = 23497; }
+    else if (d == 5) { bits = 31183; }
+    else if (d == 6) { bits = 31215; }
+    else if (d == 7) { bits = 29257; }
+    else if (d == 8) { bits = 31727; }
+    else { bits = 31695; }
+    let idx = u32((4 - py) * 3 + (2 - px));
+    return f32((bits >> idx) & 1);
+}
+
+fn ft_luma(uv: vec2<f32>) -> f32 {
+    let c = textureSample(tex0, samp, clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0))).rgb;
+    return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
+}
+
+@fragment
+fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let base = textureSample(tex0, samp, uv);
+    let thresh = clamp(u.p0.x, 0.05, 0.95);
+    let density = clamp(u.p0.y, 12.0, 48.0);
+    let show_lines = u.p0.z > 0.5;
+    let bg_mix = clamp(u.p0.w, 0.0, 1.0);
+
+    let aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    let grid = vec2<f32>(floor(density * aspect), floor(density));
+    let cid = floor(uv * grid);
+    let local = fract(uv * grid);
+
+    var overlay = vec3<f32>(0.0);
+    let center = (cid + 0.5) / grid;
+    let lum = ft_luma(center);
+
+    if (lum > thresh) {
+        // Tiny crisp white square at cell center
+        let d = abs(local - vec2<f32>(0.22, 0.5));
+        if (d.x < 0.10 && d.y < 0.14 && (d.x > 0.06 || d.y > 0.09)) {
+            overlay = vec3<f32>(1.0, 1.0, 1.0);
+        }
+        // 4-digit numeric ID beside the square
+        let id_num = i32(fract(sin(dot(cid, vec2<f32>(12.9898, 78.233)) + floor(u.time * 2.0) * 0.01) * 43758.5453) * 9000.0) + 1000;
+        let px = i32(floor((local.x - 0.36) * 24.0));
+        let py = i32(floor((0.72 - local.y) * 14.0));
+        if (px >= 0 && px < 15 && py >= 0 && py < 5) {
+            let dig_idx = px / 4;
+            let sub_x = px % 4;
+            if (sub_x < 3 && dig_idx < 4) {
+                var dig = 0;
+                if (dig_idx == 0) { dig = (id_num / 1000) % 10; }
+                else if (dig_idx == 1) { dig = (id_num / 100) % 10; }
+                else if (dig_idx == 2) { dig = (id_num / 10) % 10; }
+                else { dig = id_num % 10; }
+                if (digit_bit(dig, sub_x, py) > 0.5) {
+                    overlay = vec3<f32>(0.95, 0.98, 1.0);
+                }
+            }
+        }
+    }
+
+    if (show_lines && lum > thresh) {
+        // Thin connecting diagonal web lines between adjacent active features
+        let right_lum = ft_luma((cid + vec2<f32>(1.5, 0.5)) / grid);
+        if (right_lum > thresh && abs(local.y - 0.5) < 0.025) {
+            overlay = max(overlay, vec3<f32>(0.45, 0.55, 0.65));
+        }
+    }
+
+    return vec4<f32>(base.rgb * bg_mix + overlay, 1.0);
+}
+"#;
+
+// Image 3: 4-Corner Perspective Quad Warp / Corner Pin composited over tex1
+pub const SHADER_QUAD_WARP: &str = r#"
+fn cross2(a: vec2<f32>, b: vec2<f32>) -> f32 {
+    return a.x * b.y - a.y * b.x;
+}
+
+@fragment
+fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let bg = textureSample(tex1, samp, uv);
+    // Quad corners: p0.xy = TL, p0.zw = TR, p1.xy = BR, p1.zw = BL
+    let a = u.p0.xy;
+    let b = u.p0.zw;
+    let c = u.p1.xy;
+    let d = u.p1.zw;
+
+    // Iterative bilinear inverse (4 Newton steps) for exact quad UV
+    var q = vec2<f32>(0.5, 0.5);
+    for (var i = 0; i < 6; i = i + 1) {
+        let p = mix(mix(a, b, q.x), mix(d, c, q.x), q.y);
+        let dpdu = mix(b - a, c - d, q.y);
+        let dpdv = mix(d - a, c - b, q.x);
+        let det = cross2(dpdu, dpdv);
+        if (abs(det) < 1e-6) { break; }
+        let err = uv - p;
+        q = q + vec2<f32>(cross2(err, dpdv), cross2(dpdu, err)) / det;
+    }
+
+    if (q.x >= 0.0 && q.x <= 1.0 && q.y >= 0.0 && q.y <= 1.0) {
+        let fg = textureSample(tex0, samp, q);
+        let edge = smoothstep(0.0, 0.02, min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y)));
+        return vec4<f32>(mix(bg.rgb, fg.rgb, fg.a * edge), 1.0);
+    }
+    return bg;
+}
+"#;
+
+// Image 1 & 3: Slit-Scan & Pixel-Stretch Portal
+pub const SHADER_SLIT_SCAN: &str = r#"
+@fragment
+fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let speed = u.p0.x;
+    let slices = max(u.p0.y, 4.0);
+    let stretch = u.p0.z;
+    let rgb_disp = u.p0.w;
+
+    let slit = floor(uv.y * slices) / slices;
+    let wave = sin(slit * 12.0 + u.time * speed) * stretch;
+    let sample_uv = vec2<f32>(fract(uv.x + wave), mix(uv.y, slit, 0.55));
+
+    let r = textureSample(tex0, samp, sample_uv + vec2<f32>(rgb_disp, 0.0)).r;
+    let g = textureSample(tex0, samp, sample_uv).g;
+    let b = textureSample(tex0, samp, sample_uv - vec2<f32>(rgb_disp, 0.0)).b;
+    return vec4<f32>(r, g, b, 1.0);
+}
+"#;
+
+// Image 1: Chromatic Fluid Streaks / Reaction-Diffusion Feedback
+pub const SHADER_REACTION_FLUID: &str = r#"
+fn rf_hash(p: vec2<f32>) -> f32 {
+    return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453123);
+}
+
+fn rf_noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u2 = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(rf_hash(i), rf_hash(i + vec2<f32>(1.0, 0.0)), u2.x),
+        mix(rf_hash(i + vec2<f32>(0.0, 1.0)), rf_hash(i + vec2<f32>(1.0, 1.0)), u2.x),
+        u2.y
+    );
+}
+
+@fragment
+fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let swirl = u.p0.x;
+    let disp = u.p0.y;
+    let contrast = u.p0.z;
+    let speed = u.p0.w;
+
+    let p = (uv - 0.5) * 2.0;
+    let r = length(p);
+    let a = atan2(p.y, p.x) + r * swirl - u.time * speed * 0.4;
+    let warped = vec2<f32>(cos(a), sin(a)) * r * 3.5;
+
+    let n1 = rf_noise(warped + vec2<f32>(u.time * speed * 0.5, 0.0));
+    let n2 = rf_noise(warped * 2.2 - vec2<f32>(0.0, u.time * speed * 0.7));
+    let ridge = pow(1.0 - abs(n1 - n2) * 2.0, contrast);
+
+    let cr = ridge + rf_noise(warped * 3.1 + vec2<f32>(disp, 0.0)) * 0.45;
+    let cg = ridge * 0.72;
+    let cb = ridge + rf_noise(warped * 3.1 - vec2<f32>(disp, 0.0)) * 0.55;
+
+    let col = vec3<f32>(cr * 1.15, cg * 0.65, cb * 1.05);
+    return vec4<f32>(clamp(col, vec3<f32>(0.0), vec3<f32>(2.0)), 1.0);
+}
+"#;
+
+// Image 2: Dual-Hand Constellation Web (red joints, green bones, blue cross-hand web lines)
+pub const SHADER_CONSTELLATION: &str = r#"
+fn seg_dist(p: vec2<f32>, a: vec2<f32>, b: vec2<f32>) -> f32 {
+    let pa = p - a;
+    let ba = b - a;
+    let h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-6), 0.0, 1.0);
+    return length(pa - ba * h);
+}
+
+@fragment
+fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
+    let base = textureSample(tex0, samp, uv);
+    let bg_mix = clamp(u.p0.x, 0.0, 1.0);
+    let spread = max(u.p0.y, 0.05);
+    let web_alpha = clamp(u.p0.z, 0.0, 1.0);
+    let t = u.time;
+
+    // Two articulated 6-point hand clusters driven by p1 (hand A center) & p2 (hand B center)
+    let h1 = u.p1.xy;
+    let h2 = u.p2.xy;
+
+    var pts1: array<vec2<f32>, 6>;
+    var pts2: array<vec2<f32>, 6>;
+    pts1[0] = h1;
+    pts2[0] = h2;
+    for (var i = 1; i < 6; i = i + 1) {
+        let fi = f32(i);
+        let a1 = -2.1 + fi * 0.55 + 0.15 * sin(t * 2.1 + fi);
+        let a2 = 1.0 + fi * 0.55 + 0.15 * cos(t * 1.9 + fi);
+        pts1[i] = h1 + vec2<f32>(cos(a1), sin(a1)) * spread * (0.75 + 0.25 * sin(fi * 1.7));
+        pts2[i] = h2 + vec2<f32>(cos(a2), sin(a2)) * spread * (0.75 + 0.25 * cos(fi * 1.3));
+    }
+
+    var col = base.rgb * bg_mix;
+
+    // Dark-blue cross-hand web lines
+    for (var i = 1; i < 6; i = i + 1) {
+        for (var j = 1; j < 6; j = j + 1) {
+            let d = seg_dist(uv, pts1[i], pts2[j]);
+            let m = 1.0 - smoothstep(0.0012, 0.0032, d);
+            col = mix(col, vec3<f32>(0.12, 0.22, 0.75), m * web_alpha * 0.75);
+        }
+    }
+
+    // Green hand bone segments
+    for (var i = 1; i < 6; i = i + 1) {
+        let d1 = seg_dist(uv, pts1[0], pts1[i]);
+        let d2 = seg_dist(uv, pts2[0], pts2[i]);
+        let m = max(1.0 - smoothstep(0.002, 0.005, d1), 1.0 - smoothstep(0.002, 0.005, d2));
+        col = mix(col, vec3<f32>(0.15, 0.95, 0.25), m);
+    }
+
+    // Red landmark joint dots
+    for (var i = 0; i < 6; i = i + 1) {
+        let j1 = length(uv - pts1[i]);
+        let j2 = length(uv - pts2[i]);
+        let jm = max(1.0 - smoothstep(0.005, 0.009, j1), 1.0 - smoothstep(0.005, 0.009, j2));
+        col = mix(col, vec3<f32>(0.98, 0.15, 0.15), jm);
+    }
+
+    return vec4<f32>(col, 1.0);
+}
+"#;

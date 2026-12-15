@@ -525,6 +525,10 @@ impl eframe::App for PrismApp {
                         PresetKind::InstaCurlFlow,
                         PresetKind::InstaAsciiCrt,
                         PresetKind::LiveInputStudio,
+                        PresetKind::ViralChromaticStreaks,
+                        PresetKind::ViralHandConstellation,
+                        PresetKind::ViralQuadSlitPortal,
+                        PresetKind::ViralFeatureIds,
                     ] {
                         if ui.button(preset.name()).clicked() {
                             self.load_project(build_preset(preset));
@@ -901,6 +905,10 @@ fn main() -> eframe::Result<()> {
         Some("curl") => PresetKind::InstaCurlFlow,
         Some("ascii") => PresetKind::InstaAsciiCrt,
         Some("live") => PresetKind::LiveInputStudio,
+        Some("streaks") => PresetKind::ViralChromaticStreaks,
+        Some("hands") => PresetKind::ViralHandConstellation,
+        Some("portal") => PresetKind::ViralQuadSlitPortal,
+        Some("features") => PresetKind::ViralFeatureIds,
         _ => PresetKind::FeedbackFluid,
     };
 
