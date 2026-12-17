@@ -225,4 +225,4 @@ fn cs_main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 ## License
 
-Licensed under the [MIT License](LICENSE).
+Licensed under the [MIT License](LICENSE). See [ROADMAP.md](ROADMAP.md) for the detailed plan through v2.0.
