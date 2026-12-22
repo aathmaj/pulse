@@ -62,6 +62,8 @@ pub fn all_operator_catalog() -> Vec<(&'static str, Vec<(&'static str, NodeKind)
                 ("Compute WGSL Shader", NodeKind::ComputeShader { wgsl_code: NodeKind::default_compute_wgsl() }),
                 ("Render 3D", NodeKind::RenderTop { ambient: 0.18, exposure: 1.0 }),
                 ("Out", NodeKind::Out { fullscreen_monitor: false, share_spout_ndi: false }),
+                ("In TOP (Subnetwork Port)", NodeKind::InTop { port_index: 0, label: "in".into() }),
+                ("Out Port TOP (Subnetwork)", NodeKind::OutTop { port_index: 0, label: "out".into() }),
             ],
         ),
         (
@@ -83,6 +85,8 @@ pub fn all_operator_catalog() -> Vec<(&'static str, Vec<(&'static str, NodeKind)
                 ("Noise", NodeKind::ChopNoise { frequency: 1.0, amplitude: 1.0, seed: 1.0 }),
                 ("MIDI In", NodeKind::Midi { channel_filter: 0, cc_number: 1 }),
                 ("OSC In", NodeKind::Osc { port: 9000, address: "/pulse/val".into() }),
+                ("In CHOP (Subnetwork Port)", NodeKind::InChop { port_index: 0, label: "in".into() }),
+                ("Out Port CHOP (Subnetwork)", NodeKind::OutChop { port_index: 0, label: "out".into() }),
             ],
         ),
         (
@@ -102,6 +106,8 @@ pub fn all_operator_catalog() -> Vec<(&'static str, Vec<(&'static str, NodeKind)
                 ("Camera", NodeKind::Camera { position: [0.0, 1.4, 3.8], target: [0.0, 0.0, 0.0], fov_deg: 50.0 }),
                 ("Light", NodeKind::Light { direction: [0.6, 0.8, 0.5], color: [1.0, 0.96, 0.9], intensity: 1.2 }),
                 ("Raymarch Render", NodeKind::RaymarchRender { max_steps: 72, ambient: 0.2, glow: 0.6 }),
+                ("In SOP (Subnetwork Port)", NodeKind::InSop { port_index: 0, label: "in".into() }),
+                ("Out Port SOP (Subnetwork)", NodeKind::OutSop { port_index: 0, label: "out".into() }),
             ],
         ),
         (
@@ -171,7 +177,7 @@ impl<'a> SnarlViewer<NodeData> for PrismSnarlViewer<'a> {
     ) -> impl egui_snarl::ui::SnarlPin + 'static {
         let node = &snarl[pin.id.node];
         let spec = &node.input_pins()[pin.id.input];
-        ui.label(spec.name);
+        ui.label(spec.name.as_ref());
         PinInfo::circle().with_fill(spec.family.wire_color())
     }
 
@@ -183,7 +189,7 @@ impl<'a> SnarlViewer<NodeData> for PrismSnarlViewer<'a> {
     ) -> impl egui_snarl::ui::SnarlPin + 'static {
         let node = &snarl[pin.id.node];
         let spec = &node.output_pins()[pin.id.output];
-        ui.label(spec.name);
+        ui.label(spec.name.as_ref());
         PinInfo::circle().with_fill(spec.family.wire_color())
     }
 

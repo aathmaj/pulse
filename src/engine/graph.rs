@@ -6,7 +6,7 @@ use crate::nodes::dat::{evaluate_dat_node, DatData, DatRuntime};
 use crate::nodes::mat::{evaluate_mat_node, MatData};
 use crate::nodes::sop::{evaluate_sop_node, MeshData, MeshRenderer, RaymarchRenderer, SopData};
 use crate::nodes::top::{render_top_node, WebcamUploadCache};
-use crate::nodes::{NodeData, NodeKind};
+use crate::nodes::{base_comp_input_ports, base_comp_output_ports, NodeData, NodeKind, PinFamily};
 use egui_snarl::{NodeId as SnarlNodeId, Snarl};
 use petgraph::algo::toposort;
 use petgraph::stable_graph::{NodeIndex, StableDiGraph};
@@ -28,6 +28,20 @@ pub struct CompData {
     pub scale: [f32; 3],
 }
 
+#[derive(Default)]
+struct ParentPortInputs {
+    top: HashMap<u64, PooledTexture>,
+    chop: HashMap<u64, ChopData>,
+    sop: HashMap<u64, SopData>,
+}
+
+#[derive(Default)]
+struct SubnetworkOutputs {
+    top: HashMap<u64, PooledTexture>,
+    chop: HashMap<u64, ChopData>,
+    sop: HashMap<u64, SopData>,
+}
+
 pub struct GraphEngine {
     pub pool: TransientTexturePool,
     pub shaders: ShaderCache,
@@ -41,6 +55,9 @@ pub struct GraphEngine {
     pub top_outputs: HashMap<u64, PooledTexture>,
     pub chop_outputs: HashMap<u64, ChopData>,
     pub sop_outputs: HashMap<u64, SopData>,
+    pub multi_top_outputs: HashMap<(u64, usize), PooledTexture>,
+    pub multi_chop_outputs: HashMap<(u64, usize), ChopData>,
+    pub multi_sop_outputs: HashMap<(u64, usize), SopData>,
     pub mat_outputs: HashMap<u64, MatData>,
     pub dat_outputs: HashMap<u64, DatData>,
     pub comp_outputs: HashMap<u64, CompData>,
@@ -69,6 +86,9 @@ impl GraphEngine {
             top_outputs: HashMap::new(),
             chop_outputs: HashMap::new(),
             sop_outputs: HashMap::new(),
+            multi_top_outputs: HashMap::new(),
+            multi_chop_outputs: HashMap::new(),
+            multi_sop_outputs: HashMap::new(),
             mat_outputs: HashMap::new(),
             dat_outputs: HashMap::new(),
             comp_outputs: HashMap::new(),
@@ -86,6 +106,45 @@ impl GraphEngine {
         }
     }
 
+    fn get_top_input(
+        &self,
+        incoming_map: &HashMap<(u64, usize), (u64, usize)>,
+        node_id: u64,
+        pin_idx: usize,
+    ) -> Option<PooledTexture> {
+        let (src_id, src_pin) = incoming_map.get(&(node_id, pin_idx))?;
+        self.multi_top_outputs
+            .get(&(*src_id, *src_pin))
+            .or_else(|| self.top_outputs.get(src_id))
+            .cloned()
+    }
+
+    fn get_chop_input(
+        &self,
+        incoming_map: &HashMap<(u64, usize), (u64, usize)>,
+        node_id: u64,
+        pin_idx: usize,
+    ) -> Option<ChopData> {
+        let (src_id, src_pin) = incoming_map.get(&(node_id, pin_idx))?;
+        self.multi_chop_outputs
+            .get(&(*src_id, *src_pin))
+            .or_else(|| self.chop_outputs.get(src_id))
+            .cloned()
+    }
+
+    fn get_sop_input(
+        &self,
+        incoming_map: &HashMap<(u64, usize), (u64, usize)>,
+        node_id: u64,
+        pin_idx: usize,
+    ) -> Option<SopData> {
+        let (src_id, src_pin) = incoming_map.get(&(node_id, pin_idx))?;
+        self.multi_sop_outputs
+            .get(&(*src_id, *src_pin))
+            .or_else(|| self.sop_outputs.get(src_id))
+            .cloned()
+    }
+
     pub fn evaluate(
         &mut self,
         device: &wgpu::Device,
@@ -99,8 +158,59 @@ impl GraphEngine {
         self.chop_rt.poll_io();
         self.chop_rt.frame_count = self.chop_rt.frame_count.wrapping_add(1);
         self.top_outputs.clear();
+        self.multi_top_outputs.clear();
+        self.multi_chop_outputs.clear();
+        self.multi_sop_outputs.clear();
         self.out_texture = None;
         self.cycle_warning = None;
+        self.last_node_count = 0;
+
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("Pulse Graph Frame"),
+        });
+
+        let mut any_sharing = false;
+        let _ = self.evaluate_snarl(
+            device,
+            queue,
+            &mut encoder,
+            snarl,
+            time,
+            dt,
+            &ParentPortInputs::default(),
+            &mut any_sharing,
+            0,
+        );
+
+        queue.submit(std::iter::once(encoder.finish()));
+
+        self.sharing.active = any_sharing;
+        if let Some(ref out_tex) = self.out_texture {
+            self.sharing
+                .publish_frame_beacon(out_tex.width, out_tex.height, time);
+        }
+
+        self.dirty_nodes.clear();
+        self.last_eval_ms = t0.elapsed().as_secs_f32() * 1000.0;
+    }
+
+    fn evaluate_snarl(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        snarl: &Snarl<NodeData>,
+        time: f32,
+        dt: f32,
+        parent_inputs: &ParentPortInputs,
+        any_sharing: &mut bool,
+        depth: usize,
+    ) -> SubnetworkOutputs {
+        let mut sub_out = SubnetworkOutputs::default();
+        if depth > 16 {
+            self.cycle_warning = Some("Max BaseComp nesting depth (16) exceeded.".into());
+            return sub_out;
+        }
 
         let mut pg = StableDiGraph::<SnarlNodeId, WireEdge>::new();
         let mut snarl_to_pg: HashMap<SnarlNodeId, NodeIndex> = HashMap::new();
@@ -145,13 +255,8 @@ impl GraphEngine {
             }
         };
 
-        self.last_node_count = order.len();
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("Prism Graph Frame"),
-        });
-
+        self.last_node_count += order.len();
         let mut feedback_nodes: Vec<SnarlNodeId> = Vec::new();
-        let mut any_sharing = false;
 
         for sid in &order {
             let node = &snarl[*sid];
@@ -176,6 +281,45 @@ impl GraphEngine {
             }
 
             match &node.kind {
+                // Sub-Network Port Operators
+                NodeKind::InTop { .. } => {
+                    let tex = parent_inputs
+                        .top
+                        .get(&node.id)
+                        .cloned()
+                        .unwrap_or_else(|| self.pool.fallback_black.clone());
+                    self.top_outputs.insert(node.id, tex);
+                }
+                NodeKind::OutTop { .. } => {
+                    let tex = self
+                        .get_top_input(&incoming_map, node.id, 0)
+                        .unwrap_or_else(|| self.pool.fallback_black.clone());
+                    self.top_outputs.insert(node.id, tex.clone());
+                    sub_out.top.insert(node.id, tex);
+                }
+                NodeKind::InChop { .. } => {
+                    let chop = parent_inputs.chop.get(&node.id).cloned().unwrap_or_default();
+                    self.chop_outputs.insert(node.id, chop);
+                }
+                NodeKind::OutChop { .. } => {
+                    let chop = self
+                        .get_chop_input(&incoming_map, node.id, 0)
+                        .unwrap_or_default();
+                    self.chop_outputs.insert(node.id, chop.clone());
+                    sub_out.chop.insert(node.id, chop);
+                }
+                NodeKind::InSop { .. } => {
+                    let sop = parent_inputs.sop.get(&node.id).cloned().unwrap_or_default();
+                    self.sop_outputs.insert(node.id, sop);
+                }
+                NodeKind::OutSop { .. } => {
+                    let sop = self
+                        .get_sop_input(&incoming_map, node.id, 0)
+                        .unwrap_or_default();
+                    self.sop_outputs.insert(node.id, sop.clone());
+                    sub_out.sop.insert(node.id, sop);
+                }
+
                 // CHOPs
                 NodeKind::ConstantChop { .. }
                 | NodeKind::AudioIn { .. }
@@ -193,12 +337,8 @@ impl GraphEngine {
                 | NodeKind::ChopNoise { .. }
                 | NodeKind::Midi { .. }
                 | NodeKind::Osc { .. } => {
-                    let in_chop = incoming_map
-                        .get(&(node.id, 0))
-                        .and_then(|(src_id, _)| self.chop_outputs.get(src_id));
-                    let in_chop2 = incoming_map
-                        .get(&(node.id, 1))
-                        .and_then(|(src_id, _)| self.chop_outputs.get(src_id));
+                    let in_chop = self.get_chop_input(&incoming_map, node.id, 0);
+                    let in_chop2 = self.get_chop_input(&incoming_map, node.id, 1);
                     let out = evaluate_chop_node(
                         &mut self.chop_rt,
                         node.id,
@@ -206,8 +346,8 @@ impl GraphEngine {
                         node.bypass,
                         time,
                         dt,
-                        in_chop,
-                        in_chop2,
+                        in_chop.as_ref(),
+                        in_chop2.as_ref(),
                         &resolved_params,
                     );
                     self.chop_outputs.insert(node.id, out);
@@ -223,16 +363,14 @@ impl GraphEngine {
                     let dat_in = incoming_map
                         .get(&(node.id, 0))
                         .and_then(|(src_id, _)| self.dat_outputs.get(src_id));
-                    let chop_in = incoming_map
-                        .get(&(node.id, 1))
-                        .and_then(|(src_id, _)| self.chop_outputs.get(src_id));
+                    let chop_in = self.get_chop_input(&incoming_map, node.id, 1);
                     let out = evaluate_dat_node(
                         &mut self.dat_rt,
                         node.id,
                         &node.kind,
                         time,
                         dat_in,
-                        chop_in,
+                        chop_in.as_ref(),
                     );
                     self.chop_outputs.insert(node.id, out.chop_out.clone());
                     self.dat_outputs.insert(node.id, out);
@@ -251,13 +389,13 @@ impl GraphEngine {
                     rotate_deg,
                     scale,
                 } => {
-                    let sop_ref = incoming_map
-                        .get(&(node.id, 0))
-                        .and_then(|(id, _)| self.sop_outputs.get(id));
+                    let sop_ref = self.get_sop_input(&incoming_map, node.id, 0);
                     let sop_mesh = sop_ref
+                        .as_ref()
                         .map(|s| s.mesh.clone())
                         .unwrap_or_else(|| SopData::default().mesh);
                     let sop_instances = sop_ref
+                        .as_ref()
                         .map(|s| s.instances.clone())
                         .unwrap_or_else(|| vec![[0.0; 4]]);
                     let mat = incoming_map
@@ -293,14 +431,79 @@ impl GraphEngine {
                     );
                 }
                 NodeKind::WindowComp { .. } => {
-                    if let Some(tex) = incoming_map
-                        .get(&(node.id, 0))
-                        .and_then(|(id, _)| self.top_outputs.get(id))
-                    {
-                        self.out_texture = Some(tex.clone());
+                    if let Some(tex) = self.get_top_input(&incoming_map, node.id, 0) {
+                        self.out_texture = Some(tex);
                     }
                 }
-                NodeKind::BaseComp { .. } => {}
+                NodeKind::BaseComp { subnetwork, .. } => {
+                    let in_ports = base_comp_input_ports(subnetwork);
+                    let mut p_in = ParentPortInputs::default();
+                    for (pin_idx, (port_uid, _, spec)) in in_ports.iter().enumerate() {
+                        match spec.family {
+                            PinFamily::Top => {
+                                if let Some(tex) = self.get_top_input(&incoming_map, node.id, pin_idx) {
+                                    p_in.top.insert(*port_uid, tex);
+                                }
+                            }
+                            PinFamily::Chop => {
+                                if let Some(chop) = self.get_chop_input(&incoming_map, node.id, pin_idx) {
+                                    p_in.chop.insert(*port_uid, chop);
+                                }
+                            }
+                            PinFamily::Sop => {
+                                if let Some(sop) = self.get_sop_input(&incoming_map, node.id, pin_idx) {
+                                    p_in.sop.insert(*port_uid, sop);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+
+                    let child_out = self.evaluate_snarl(
+                        device,
+                        queue,
+                        encoder,
+                        subnetwork,
+                        time,
+                        dt,
+                        &p_in,
+                        any_sharing,
+                        depth + 1,
+                    );
+
+                    let out_ports = base_comp_output_ports(subnetwork);
+                    let mut first_top_set = false;
+                    for (pin_idx, (port_uid, _, spec)) in out_ports.iter().enumerate() {
+                        match spec.family {
+                            PinFamily::Top => {
+                                if let Some(tex) = child_out.top.get(port_uid) {
+                                    self.multi_top_outputs.insert((node.id, pin_idx), tex.clone());
+                                    if !first_top_set {
+                                        self.top_outputs.insert(node.id, tex.clone());
+                                        first_top_set = true;
+                                    }
+                                }
+                            }
+                            PinFamily::Chop => {
+                                if let Some(chop) = child_out.chop.get(port_uid) {
+                                    self.multi_chop_outputs.insert((node.id, pin_idx), chop.clone());
+                                    if pin_idx == 0 {
+                                        self.chop_outputs.insert(node.id, chop.clone());
+                                    }
+                                }
+                            }
+                            PinFamily::Sop => {
+                                if let Some(sop) = child_out.sop.get(port_uid) {
+                                    self.multi_sop_outputs.insert((node.id, pin_idx), sop.clone());
+                                    if pin_idx == 0 {
+                                        self.sop_outputs.insert(node.id, sop.clone());
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
 
                 // SOP / SDF
                 NodeKind::GridSop { .. }
@@ -316,13 +519,15 @@ impl GraphEngine {
                 | NodeKind::MeshGen { .. }
                 | NodeKind::Camera { .. }
                 | NodeKind::Light { .. } => {
-                    let in0 = incoming_map
-                        .get(&(node.id, 0))
-                        .and_then(|(src_id, _)| self.sop_outputs.get(src_id));
-                    let in1 = incoming_map
-                        .get(&(node.id, 1))
-                        .and_then(|(src_id, _)| self.sop_outputs.get(src_id));
-                    let out = evaluate_sop_node(&node.kind, time, in0, in1, &resolved_params);
+                    let in0 = self.get_sop_input(&incoming_map, node.id, 0);
+                    let in1 = self.get_sop_input(&incoming_map, node.id, 1);
+                    let out = evaluate_sop_node(
+                        &node.kind,
+                        time,
+                        in0.as_ref(),
+                        in1.as_ref(),
+                        &resolved_params,
+                    );
                     self.sop_outputs.insert(node.id, out);
                 }
 
@@ -332,28 +537,22 @@ impl GraphEngine {
                     glow,
                 } => {
                     let default_scene = SopData::default();
-                    let scene = incoming_map
-                        .get(&(node.id, 0))
-                        .and_then(|(src_id, _)| self.sop_outputs.get(src_id))
-                        .unwrap_or(&default_scene);
-                    let cam = incoming_map
-                        .get(&(node.id, 1))
-                        .and_then(|(src_id, _)| self.sop_outputs.get(src_id));
-                    let light = incoming_map
-                        .get(&(node.id, 2))
-                        .and_then(|(src_id, _)| self.sop_outputs.get(src_id));
+                    let scene_opt = self.get_sop_input(&incoming_map, node.id, 0);
+                    let scene = scene_opt.as_ref().unwrap_or(&default_scene);
+                    let cam = self.get_sop_input(&incoming_map, node.id, 1);
+                    let light = self.get_sop_input(&incoming_map, node.id, 2);
                     let amb = resolved_params.get("ambient").copied().unwrap_or(*ambient);
                     let gl = resolved_params.get("glow").copied().unwrap_or(*glow);
                     let tex = self.raymarcher.render(
                         device,
                         queue,
-                        &mut encoder,
+                        encoder,
                         &mut self.pool,
                         node.resolution,
                         time,
                         scene,
-                        cam,
-                        light,
+                        cam.as_ref(),
+                        light.as_ref(),
                         *max_steps,
                         amb,
                         gl,
@@ -374,12 +573,8 @@ impl GraphEngine {
                         .get(&(node.id, 0))
                         .and_then(|(id, _)| self.comp_outputs.get(id))
                         .unwrap_or(&default_comp);
-                    let cam = incoming_map
-                        .get(&(node.id, 1))
-                        .and_then(|(id, _)| self.sop_outputs.get(id));
-                    let light = incoming_map
-                        .get(&(node.id, 2))
-                        .and_then(|(id, _)| self.sop_outputs.get(id));
+                    let cam = self.get_sop_input(&incoming_map, node.id, 1);
+                    let light = self.get_sop_input(&incoming_map, node.id, 2);
                     let color_map = comp
                         .mat
                         .color_map_node_id
@@ -389,7 +584,7 @@ impl GraphEngine {
                     let tex = self.mesh_renderer.render(
                         device,
                         queue,
-                        &mut encoder,
+                        encoder,
                         &mut self.pool,
                         node.resolution,
                         &comp.mesh,
@@ -397,8 +592,8 @@ impl GraphEngine {
                         (comp.translate, comp.rotate_deg, comp.scale),
                         &comp.mat,
                         color_map,
-                        cam,
-                        light,
+                        cam.as_ref(),
+                        light.as_ref(),
                         amb,
                         exp,
                     );
@@ -419,18 +614,12 @@ impl GraphEngine {
 
                 // Standard TOPs
                 _ => {
-                    let in0 = incoming_map
-                        .get(&(node.id, 0))
-                        .and_then(|(src_id, _)| self.top_outputs.get(src_id))
-                        .cloned();
-                    let in1 = incoming_map
-                        .get(&(node.id, 1))
-                        .and_then(|(src_id, _)| self.top_outputs.get(src_id))
-                        .cloned();
+                    let in0 = self.get_top_input(&incoming_map, node.id, 0);
+                    let in1 = self.get_top_input(&incoming_map, node.id, 1);
                     let tex = render_top_node(
                         device,
                         queue,
-                        &mut encoder,
+                        encoder,
                         &mut self.pool,
                         &mut self.shaders,
                         &mut self.webcams,
@@ -450,7 +639,7 @@ impl GraphEngine {
                     {
                         self.out_texture = Some(tex.clone());
                         if *share_spout_ndi {
-                            any_sharing = true;
+                            *any_sharing = true;
                         }
                     }
                     self.top_outputs.insert(node.id, tex);
@@ -460,10 +649,7 @@ impl GraphEngine {
 
         for sid in feedback_nodes {
             let node = &snarl[sid];
-            let in0 = incoming_map
-                .get(&(node.id, 0))
-                .and_then(|(src_id, _)| self.top_outputs.get(src_id))
-                .cloned();
+            let in0 = self.get_top_input(&incoming_map, node.id, 0);
             let mut resolved_params = HashMap::new();
             for (param_name, binding) in &node.bindings {
                 if let Some(chop) = self.chop_outputs.get(&binding.source_node_id) {
@@ -478,7 +664,7 @@ impl GraphEngine {
             let tex = render_top_node(
                 device,
                 queue,
-                &mut encoder,
+                encoder,
                 &mut self.pool,
                 &mut self.shaders,
                 &mut self.webcams,
@@ -495,15 +681,6 @@ impl GraphEngine {
             self.top_outputs.insert(node.id, tex);
         }
 
-        queue.submit(std::iter::once(encoder.finish()));
-
-        self.sharing.active = any_sharing;
-        if let Some(ref out_tex) = self.out_texture {
-            self.sharing
-                .publish_frame_beacon(out_tex.width, out_tex.height, time);
-        }
-
-        self.dirty_nodes.clear();
-        self.last_eval_ms = t0.elapsed().as_secs_f32() * 1000.0;
+        sub_out
     }
 }

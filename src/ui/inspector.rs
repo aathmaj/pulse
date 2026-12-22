@@ -1,7 +1,8 @@
 use crate::engine::graph::GraphEngine;
+use crate::engine::project::PulseCompMacro;
 use crate::nodes::{
-    BlendMode, ChopDragPayload, LfoWaveform, MathOp, NodeData, NodeKind, ParamBinding, PinFamily,
-    SdfCombineOp, SdfShape,
+    base_comp_input_ports, base_comp_output_ports, BlendMode, ChopDragPayload, LfoWaveform,
+    MathOp, NodeData, NodeKind, ParamBinding, PinFamily, SdfCombineOp, SdfShape,
 };
 use egui::{Color32, Ui};
 use std::collections::HashMap;
@@ -830,9 +831,73 @@ pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
             ui.checkbox(borderless, "Borderless");
             ui.checkbox(perform_mode, "Perform Mode");
         }
-        NodeKind::BaseComp { label, notes, .. } => {
-            ui.text_edit_singleline(label);
+        NodeKind::BaseComp {
+            label,
+            notes,
+            subnetwork,
+        } => {
+            ui.horizontal(|ui| {
+                ui.label("Label:");
+                ui.text_edit_singleline(label);
+            });
             ui.text_edit_multiline(notes);
+            ui.separator();
+
+            let in_ports = base_comp_input_ports(subnetwork);
+            let out_ports = base_comp_output_ports(subnetwork);
+            ui.label(format!(
+                "Subnetwork: {} nodes | {} in ports | {} out ports",
+                subnetwork.node_ids().count(),
+                in_ports.len(),
+                out_ports.len()
+            ));
+
+            ui.horizontal(|ui| {
+                if ui.button("💾 Save Macro...").clicked() {
+                    let default_name = format!(
+                        "{}.pulse-comp.json",
+                        label.to_lowercase().replace(' ', "_")
+                    );
+                    if let Some(p) = rfd::FileDialog::new()
+                        .add_filter("Pulse Macro", &["pulse-comp.json", "json"])
+                        .set_directory("macros")
+                        .set_file_name(&default_name)
+                        .save_file()
+                    {
+                        let m = PulseCompMacro {
+                            version: "0.5.0".into(),
+                            label: label.clone(),
+                            notes: notes.clone(),
+                            subnetwork: (**subnetwork).clone(),
+                        };
+                        let _ = m.save_to_path(&p);
+                    }
+                }
+                if ui.button("📂 Load Macro...").clicked() {
+                    if let Some(p) = rfd::FileDialog::new()
+                        .add_filter("Pulse Macro", &["pulse-comp.json", "json"])
+                        .pick_file()
+                    {
+                        if let Ok(m) = PulseCompMacro::load_from_path(&p) {
+                            *label = m.label;
+                            *notes = m.notes;
+                            **subnetwork = m.subnetwork;
+                        }
+                    }
+                }
+            });
+        }
+        NodeKind::InTop { port_index, label }
+        | NodeKind::OutTop { port_index, label }
+        | NodeKind::InChop { port_index, label }
+        | NodeKind::OutChop { port_index, label }
+        | NodeKind::InSop { port_index, label }
+        | NodeKind::OutSop { port_index, label } => {
+            ui.horizontal(|ui| {
+                ui.label("Port Label:");
+                ui.text_edit_singleline(label);
+            });
+            ui.add(egui::DragValue::new(port_index).range(0..=32).prefix("Port Index: "));
         }
     }
 }

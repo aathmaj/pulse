@@ -3,6 +3,7 @@ use crate::nodes::{
 };
 use egui_snarl::{InPinId, OutPinId, Snarl};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -22,6 +23,92 @@ impl ProjectFile {
         let json = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
         serde_json::from_str(&json).map_err(|e| e.to_string())
     }
+}
+
+/// Reusable encapsulated BaseComp macro saved as `.pulse-comp.json`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PulseCompMacro {
+    pub version: String,
+    pub label: String,
+    pub notes: String,
+    pub subnetwork: Snarl<NodeData>,
+}
+
+fn remap_snarl_ids(snarl: &Snarl<NodeData>, next_node_id: &mut u64) -> Snarl<NodeData> {
+    let mut cloned = snarl.clone();
+    let mut id_map: HashMap<u64, u64> = HashMap::new();
+    let sids: Vec<_> = cloned.node_ids().map(|(sid, _)| sid).collect();
+
+    for &sid in &sids {
+        let old_id = cloned[sid].id;
+        let new_id = *next_node_id;
+        *next_node_id += 1;
+        id_map.insert(old_id, new_id);
+        cloned[sid].id = new_id;
+        if let NodeKind::BaseComp { subnetwork, .. } = &mut cloned[sid].kind {
+            **subnetwork = remap_snarl_ids(subnetwork, next_node_id);
+        }
+    }
+
+    for &sid in &sids {
+        for binding in cloned[sid].bindings.values_mut() {
+            if let Some(&mapped) = id_map.get(&binding.source_node_id) {
+                binding.source_node_id = mapped;
+            }
+        }
+    }
+
+    cloned
+}
+
+impl PulseCompMacro {
+    pub fn save_to_path(&self, path: &Path) -> Result<(), String> {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+        }
+        let json = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        std::fs::write(path, json).map_err(|e| e.to_string())
+    }
+
+    pub fn load_from_path(path: &Path) -> Result<Self, String> {
+        let json = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        serde_json::from_str(&json).map_err(|e| e.to_string())
+    }
+
+    pub fn instantiate(&self, next_node_id: &mut u64) -> NodeKind {
+        NodeKind::BaseComp {
+            label: self.label.clone(),
+            notes: self.notes.clone(),
+            subnetwork: Box::new(remap_snarl_ids(&self.subnetwork, next_node_id)),
+        }
+    }
+}
+
+pub fn scan_macros_dir(dir: &Path) -> Vec<(String, PulseCompMacro)> {
+    let mut out = Vec::new();
+    if !dir.exists() {
+        let _ = std::fs::create_dir_all(dir);
+        return out;
+    }
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let is_macro = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| n.ends_with(".pulse-comp.json") || n.ends_with(".json"))
+                .unwrap_or(false);
+            if is_macro {
+                if let Ok(m) = PulseCompMacro::load_from_path(&p) {
+                    out.push((m.label.clone(), m));
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    out
 }
 
 pub enum PresetKind {

@@ -6,6 +6,7 @@ pub mod top;
 
 use egui::Color32;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 /// The six TouchDesigner operator families and their wire colors.
@@ -56,7 +57,7 @@ impl PinFamily {
 
 #[derive(Debug, Clone)]
 pub struct PinSpec {
-    pub name: &'static str,
+    pub name: Cow<'static, str>,
     pub family: PinFamily,
 }
 
@@ -612,6 +613,32 @@ pub enum NodeKind {
         #[serde(default = "default_subnetwork")]
         subnetwork: Box<egui_snarl::Snarl<NodeData>>,
     },
+
+    // --- Sub-Network Port Operators (used inside BaseComp) ---
+    InTop {
+        port_index: usize,
+        label: String,
+    },
+    OutTop {
+        port_index: usize,
+        label: String,
+    },
+    InChop {
+        port_index: usize,
+        label: String,
+    },
+    OutChop {
+        port_index: usize,
+        label: String,
+    },
+    InSop {
+        port_index: usize,
+        label: String,
+    },
+    OutSop {
+        port_index: usize,
+        label: String,
+    },
 }
 
 fn default_subnetwork() -> Box<egui_snarl::Snarl<NodeData>> {
@@ -694,7 +721,9 @@ impl NodeKind {
             | NodeKind::CustomShader { .. }
             | NodeKind::ComputeShader { .. }
             | NodeKind::RenderTop { .. }
-            | NodeKind::Out { .. } => PinFamily::Top,
+            | NodeKind::Out { .. }
+            | NodeKind::InTop { .. }
+            | NodeKind::OutTop { .. } => PinFamily::Top,
 
             NodeKind::ConstantChop { .. }
             | NodeKind::AudioIn { .. }
@@ -711,7 +740,9 @@ impl NodeKind {
             | NodeKind::MergeChop
             | NodeKind::ChopNoise { .. }
             | NodeKind::Midi { .. }
-            | NodeKind::Osc { .. } => PinFamily::Chop,
+            | NodeKind::Osc { .. }
+            | NodeKind::InChop { .. }
+            | NodeKind::OutChop { .. } => PinFamily::Chop,
 
             NodeKind::GridSop { .. }
             | NodeKind::SphereSop { .. }
@@ -726,7 +757,9 @@ impl NodeKind {
             | NodeKind::MeshGen { .. }
             | NodeKind::Camera { .. }
             | NodeKind::Light { .. }
-            | NodeKind::RaymarchRender { .. } => PinFamily::Sop,
+            | NodeKind::RaymarchRender { .. }
+            | NodeKind::InSop { .. }
+            | NodeKind::OutSop { .. } => PinFamily::Sop,
 
             NodeKind::PbrMat { .. } | NodeKind::WireframeMat { .. } => PinFamily::Mat,
 
@@ -825,9 +858,102 @@ impl NodeKind {
             NodeKind::GeometryComp { .. } => "Geometry COMP",
             NodeKind::WindowComp { .. } => "Window Perform COMP",
             NodeKind::BaseComp { .. } => "Base COMP",
+            NodeKind::InTop { .. } => "In TOP",
+            NodeKind::OutTop { .. } => "Out Port TOP",
+            NodeKind::InChop { .. } => "In CHOP",
+            NodeKind::OutChop { .. } => "Out Port CHOP",
+            NodeKind::InSop { .. } => "In SOP",
+            NodeKind::OutSop { .. } => "Out Port SOP",
         }
     }
+}
 
+fn pin(name: &'static str, family: PinFamily) -> PinSpec {
+    PinSpec {
+        name: Cow::Borrowed(name),
+        family,
+    }
+}
+
+/// Returns sorted `(node_uid, port_index, PinSpec)` for all `In*` port nodes in a `BaseComp` subnetwork.
+pub fn base_comp_input_ports(subnetwork: &egui_snarl::Snarl<NodeData>) -> Vec<(u64, usize, PinSpec)> {
+    let mut ports: Vec<(usize, u64, PinSpec)> = subnetwork
+        .node_ids()
+        .filter_map(|(_, n)| match &n.kind {
+            NodeKind::InTop { port_index, label } => Some((
+                *port_index,
+                n.id,
+                PinSpec {
+                    name: Cow::Owned(label.clone()),
+                    family: PinFamily::Top,
+                },
+            )),
+            NodeKind::InChop { port_index, label } => Some((
+                *port_index,
+                n.id,
+                PinSpec {
+                    name: Cow::Owned(label.clone()),
+                    family: PinFamily::Chop,
+                },
+            )),
+            NodeKind::InSop { port_index, label } => Some((
+                *port_index,
+                n.id,
+                PinSpec {
+                    name: Cow::Owned(label.clone()),
+                    family: PinFamily::Sop,
+                },
+            )),
+            _ => None,
+        })
+        .collect();
+    ports.sort_by_key(|(idx, id, _)| (*idx, *id));
+    ports
+        .into_iter()
+        .map(|(idx, id, spec)| (id, idx, spec))
+        .collect()
+}
+
+/// Returns sorted `(node_uid, port_index, PinSpec)` for all `Out*` port nodes in a `BaseComp` subnetwork.
+pub fn base_comp_output_ports(subnetwork: &egui_snarl::Snarl<NodeData>) -> Vec<(u64, usize, PinSpec)> {
+    let mut ports: Vec<(usize, u64, PinSpec)> = subnetwork
+        .node_ids()
+        .filter_map(|(_, n)| match &n.kind {
+            NodeKind::OutTop { port_index, label } => Some((
+                *port_index,
+                n.id,
+                PinSpec {
+                    name: Cow::Owned(label.clone()),
+                    family: PinFamily::Top,
+                },
+            )),
+            NodeKind::OutChop { port_index, label } => Some((
+                *port_index,
+                n.id,
+                PinSpec {
+                    name: Cow::Owned(label.clone()),
+                    family: PinFamily::Chop,
+                },
+            )),
+            NodeKind::OutSop { port_index, label } => Some((
+                *port_index,
+                n.id,
+                PinSpec {
+                    name: Cow::Owned(label.clone()),
+                    family: PinFamily::Sop,
+                },
+            )),
+            _ => None,
+        })
+        .collect();
+    ports.sort_by_key(|(idx, id, _)| (*idx, *id));
+    ports
+        .into_iter()
+        .map(|(idx, id, spec)| (id, idx, spec))
+        .collect()
+}
+
+impl NodeKind {
     pub fn input_pins(&self) -> Vec<PinSpec> {
         match self {
             NodeKind::ConstantTop { .. }
@@ -839,7 +965,8 @@ impl NodeKind {
             | NodeKind::Ramp { .. }
             | NodeKind::CurlParticles { .. }
             | NodeKind::ReactionFluid { .. }
-            | NodeKind::Webcam { .. } => vec![],
+            | NodeKind::Webcam { .. }
+            | NodeKind::InTop { .. } => vec![],
 
             NodeKind::Transform { .. }
             | NodeKind::Level { .. }
@@ -856,29 +983,27 @@ impl NodeKind {
             | NodeKind::Edge { .. }
             | NodeKind::Feedback { .. }
             | NodeKind::CacheTop { .. }
-            | NodeKind::Out { .. } => vec![PinSpec {
-                name: "in",
-                family: PinFamily::Top,
-            }],
+            | NodeKind::Out { .. }
+            | NodeKind::OutTop { .. } => vec![pin("in", PinFamily::Top)],
 
             NodeKind::Composite { .. } | NodeKind::LookupTop { .. } | NodeKind::QuadWarp { .. } => vec![
-                PinSpec { name: "a", family: PinFamily::Top },
-                PinSpec { name: "b", family: PinFamily::Top },
+                pin("a", PinFamily::Top),
+                pin("b", PinFamily::Top),
             ],
             NodeKind::Displace { .. } => vec![
-                PinSpec { name: "src", family: PinFamily::Top },
-                PinSpec { name: "disp", family: PinFamily::Top },
+                pin("src", PinFamily::Top),
+                pin("disp", PinFamily::Top),
             ],
             NodeKind::CustomShader { .. }
             | NodeKind::ComputeShader { .. }
             | NodeKind::AddonTop { .. } => vec![
-                PinSpec { name: "in0", family: PinFamily::Top },
-                PinSpec { name: "in1", family: PinFamily::Top },
+                pin("in0", PinFamily::Top),
+                pin("in1", PinFamily::Top),
             ],
             NodeKind::RenderTop { .. } => vec![
-                PinSpec { name: "geo", family: PinFamily::Comp },
-                PinSpec { name: "cam", family: PinFamily::Sop },
-                PinSpec { name: "light", family: PinFamily::Sop },
+                pin("geo", PinFamily::Comp),
+                pin("cam", PinFamily::Sop),
+                pin("light", PinFamily::Sop),
             ],
 
             // CHOPs
@@ -891,18 +1016,17 @@ impl NodeKind {
             | NodeKind::MouseChop
             | NodeKind::HandTrackChop { .. }
             | NodeKind::Midi { .. }
-            | NodeKind::Osc { .. } => vec![],
+            | NodeKind::Osc { .. }
+            | NodeKind::InChop { .. } => vec![],
             NodeKind::Math { .. }
             | NodeKind::Lag { .. }
             | NodeKind::TriggerChop { .. }
             | NodeKind::SpeedChop { .. }
-            | NodeKind::TrailChop { .. } => vec![PinSpec {
-                name: "in",
-                family: PinFamily::Chop,
-            }],
+            | NodeKind::TrailChop { .. }
+            | NodeKind::OutChop { .. } => vec![pin("in", PinFamily::Chop)],
             NodeKind::MergeChop => vec![
-                PinSpec { name: "a", family: PinFamily::Chop },
-                PinSpec { name: "b", family: PinFamily::Chop },
+                pin("a", PinFamily::Chop),
+                pin("b", PinFamily::Chop),
             ],
 
             // SOPs
@@ -913,50 +1037,47 @@ impl NodeKind {
             | NodeKind::SdfPrimitive { .. }
             | NodeKind::MeshGen { .. }
             | NodeKind::Camera { .. }
-            | NodeKind::Light { .. } => vec![],
+            | NodeKind::Light { .. }
+            | NodeKind::InSop { .. } => vec![],
             NodeKind::TransformSop { .. }
             | NodeKind::NoiseSop { .. }
-            | NodeKind::CopySop { .. } => vec![PinSpec {
-                name: "in",
-                family: PinFamily::Sop,
-            }],
+            | NodeKind::CopySop { .. }
+            | NodeKind::OutSop { .. } => vec![pin("in", PinFamily::Sop)],
             NodeKind::MergeSop | NodeKind::SdfCombine { .. } => vec![
-                PinSpec { name: "a", family: PinFamily::Sop },
-                PinSpec { name: "b", family: PinFamily::Sop },
+                pin("a", PinFamily::Sop),
+                pin("b", PinFamily::Sop),
             ],
             NodeKind::RaymarchRender { .. } => vec![
-                PinSpec { name: "scene", family: PinFamily::Sop },
-                PinSpec { name: "cam", family: PinFamily::Sop },
-                PinSpec { name: "light", family: PinFamily::Sop },
+                pin("scene", PinFamily::Sop),
+                pin("cam", PinFamily::Sop),
+                pin("light", PinFamily::Sop),
             ],
 
             // MATs
-            NodeKind::PbrMat { .. } | NodeKind::WireframeMat { .. } => vec![PinSpec {
-                name: "color_map",
-                family: PinFamily::Top,
-            }],
+            NodeKind::PbrMat { .. } | NodeKind::WireframeMat { .. } => {
+                vec![pin("color_map", PinFamily::Top)]
+            }
 
             // DATs
             NodeKind::Table { .. } | NodeKind::Text { .. } => vec![],
-            NodeKind::JsonParser { .. } | NodeKind::EvaluateDat { .. } => vec![PinSpec {
-                name: "dat",
-                family: PinFamily::Dat,
-            }],
+            NodeKind::JsonParser { .. } | NodeKind::EvaluateDat { .. } => {
+                vec![pin("dat", PinFamily::Dat)]
+            }
             NodeKind::RhaiScript { .. } | NodeKind::ExecuteDat { .. } => vec![
-                PinSpec { name: "dat_in", family: PinFamily::Dat },
-                PinSpec { name: "chop_in", family: PinFamily::Chop },
+                pin("dat_in", PinFamily::Dat),
+                pin("chop_in", PinFamily::Chop),
             ],
 
             // COMPs
             NodeKind::GeometryComp { .. } => vec![
-                PinSpec { name: "sop", family: PinFamily::Sop },
-                PinSpec { name: "mat", family: PinFamily::Mat },
+                pin("sop", PinFamily::Sop),
+                pin("mat", PinFamily::Mat),
             ],
-            NodeKind::WindowComp { .. } => vec![PinSpec {
-                name: "top",
-                family: PinFamily::Top,
-            }],
-            NodeKind::BaseComp { .. } => vec![],
+            NodeKind::WindowComp { .. } => vec![pin("top", PinFamily::Top)],
+            NodeKind::BaseComp { subnetwork, .. } => base_comp_input_ports(subnetwork)
+                .into_iter()
+                .map(|(_, _, spec)| spec)
+                .collect(),
         }
     }
 
@@ -995,10 +1116,12 @@ impl NodeKind {
             | NodeKind::CustomShader { .. }
             | NodeKind::ComputeShader { .. }
             | NodeKind::RenderTop { .. }
-            | NodeKind::Out { .. } => vec![PinSpec {
-                name: "out",
-                family: PinFamily::Top,
-            }],
+            | NodeKind::Out { .. }
+            | NodeKind::InTop { .. } => vec![pin("out", PinFamily::Top)],
+
+            NodeKind::OutTop { .. }
+            | NodeKind::OutChop { .. }
+            | NodeKind::OutSop { .. } => vec![],
 
             NodeKind::ConstantChop { .. }
             | NodeKind::AudioIn { .. }
@@ -1015,10 +1138,8 @@ impl NodeKind {
             | NodeKind::MergeChop
             | NodeKind::ChopNoise { .. }
             | NodeKind::Midi { .. }
-            | NodeKind::Osc { .. } => vec![PinSpec {
-                name: "out",
-                family: PinFamily::Chop,
-            }],
+            | NodeKind::Osc { .. }
+            | NodeKind::InChop { .. } => vec![pin("out", PinFamily::Chop)],
 
             NodeKind::GridSop { .. }
             | NodeKind::SphereSop { .. }
@@ -1032,38 +1153,30 @@ impl NodeKind {
             | NodeKind::SdfCombine { .. }
             | NodeKind::MeshGen { .. }
             | NodeKind::Camera { .. }
-            | NodeKind::Light { .. } => vec![PinSpec {
-                name: "out",
-                family: PinFamily::Sop,
-            }],
-            NodeKind::RaymarchRender { .. } => vec![PinSpec {
-                name: "tex",
-                family: PinFamily::Top,
-            }],
+            | NodeKind::Light { .. }
+            | NodeKind::InSop { .. } => vec![pin("out", PinFamily::Sop)],
+            NodeKind::RaymarchRender { .. } => vec![pin("tex", PinFamily::Top)],
 
-            NodeKind::PbrMat { .. } | NodeKind::WireframeMat { .. } => vec![PinSpec {
-                name: "mat",
-                family: PinFamily::Mat,
-            }],
+            NodeKind::PbrMat { .. } | NodeKind::WireframeMat { .. } => {
+                vec![pin("mat", PinFamily::Mat)]
+            }
 
             NodeKind::Table { .. }
             | NodeKind::JsonParser { .. }
             | NodeKind::Text { .. }
-            | NodeKind::EvaluateDat { .. } => vec![PinSpec {
-                name: "out",
-                family: PinFamily::Dat,
-            }],
+            | NodeKind::EvaluateDat { .. } => vec![pin("out", PinFamily::Dat)],
             NodeKind::RhaiScript { .. } | NodeKind::ExecuteDat { .. } => vec![
-                PinSpec { name: "dat_out", family: PinFamily::Dat },
-                PinSpec { name: "chop_out", family: PinFamily::Chop },
+                pin("dat_out", PinFamily::Dat),
+                pin("chop_out", PinFamily::Chop),
             ],
 
-            NodeKind::GeometryComp { .. }
-            | NodeKind::WindowComp { .. }
-            | NodeKind::BaseComp { .. } => vec![PinSpec {
-                name: "comp",
-                family: PinFamily::Comp,
-            }],
+            NodeKind::GeometryComp { .. } | NodeKind::WindowComp { .. } => {
+                vec![pin("comp", PinFamily::Comp)]
+            }
+            NodeKind::BaseComp { subnetwork, .. } => base_comp_output_ports(subnetwork)
+                .into_iter()
+                .map(|(_, _, spec)| spec)
+                .collect(),
         }
     }
 

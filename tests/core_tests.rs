@@ -1,5 +1,5 @@
 use pulse::engine::addons::{convert_glsl_to_wgsl, AddonRegistry, PulseAddon, PulseCyberPackAddon};
-use pulse::engine::project::{build_preset, PresetKind, ProjectFile};
+use pulse::engine::project::{build_preset, PresetKind, ProjectFile, PulseCompMacro};
 use pulse::engine::shader::{validate_wgsl, COMPUTE_PREAMBLE, TOP_PREAMBLE};
 use pulse::nodes::chop::{evaluate_chop_node, ChopRuntime};
 use pulse::nodes::dat::{evaluate_dat_node, DatRuntime};
@@ -262,4 +262,63 @@ fn addons_and_glsl_converter_validate_with_naga() {
     let wgsl = convert_glsl_to_wgsl(glsl);
     let full = format!("{TOP_PREAMBLE}\n{wgsl}");
     assert!(validate_wgsl(&full).is_ok(), "Converted GLSL failed naga: {wgsl}");
+}
+
+#[test]
+fn base_comp_exposes_ports_and_macro_remaps_ids() {
+    use egui_snarl::{InPinId, OutPinId, Snarl};
+    use pulse::nodes::{NodeData, PinFamily};
+
+    let mut sub = Snarl::new();
+    let in_top = sub.insert_node(
+        egui::pos2(0.0, 0.0),
+        NodeData::new(10, NodeKind::InTop { port_index: 0, label: "tex_in".into() }),
+    );
+    let in_chop = sub.insert_node(
+        egui::pos2(0.0, 120.0),
+        NodeData::new(11, NodeKind::InChop { port_index: 1, label: "ctrl".into() }),
+    );
+    let out_top = sub.insert_node(
+        egui::pos2(300.0, 0.0),
+        NodeData::new(12, NodeKind::OutTop { port_index: 0, label: "tex_out".into() }),
+    );
+    let out_chop = sub.insert_node(
+        egui::pos2(300.0, 120.0),
+        NodeData::new(13, NodeKind::OutChop { port_index: 1, label: "ctrl_out".into() }),
+    );
+    sub.connect(OutPinId { node: in_top, output: 0 }, InPinId { node: out_top, input: 0 });
+    sub.connect(OutPinId { node: in_chop, output: 0 }, InPinId { node: out_chop, input: 0 });
+
+    let mac = PulseCompMacro {
+        version: "0.5.0".into(),
+        label: "TestMacro".into(),
+        notes: "Test".into(),
+        subnetwork: sub,
+    };
+
+    let mut next_id = 100u64;
+    let inst_a = mac.instantiate(&mut next_id);
+    let inst_b = mac.instantiate(&mut next_id);
+
+    assert_eq!(inst_a.input_pins().len(), 2);
+    assert_eq!(inst_a.input_pins()[0].family, PinFamily::Top);
+    assert_eq!(inst_a.input_pins()[1].family, PinFamily::Chop);
+    assert_eq!(inst_a.output_pins().len(), 2);
+    assert_eq!(inst_a.output_pins()[0].name.as_ref(), "tex_out");
+    assert_eq!(inst_a.output_pins()[1].name.as_ref(), "ctrl_out");
+
+    // Ensure instantiated macros have disjoint internal node IDs
+    if let (
+        NodeKind::BaseComp { subnetwork: sa, .. },
+        NodeKind::BaseComp { subnetwork: sb, .. },
+    ) = (&inst_a, &inst_b)
+    {
+        let ids_a: Vec<u64> = sa.node_ids().map(|(_, n)| n.id).collect();
+        let ids_b: Vec<u64> = sb.node_ids().map(|(_, n)| n.id).collect();
+        for id in &ids_a {
+            assert!(!ids_b.contains(id), "Macro instance IDs collided: {id}");
+        }
+    } else {
+        panic!("Expected BaseComp");
+    }
 }

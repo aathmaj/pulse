@@ -8,7 +8,9 @@ use pulse::engine::addons::{
     AddonRegistry,
 };
 use pulse::engine::graph::GraphEngine;
-use pulse::engine::project::{build_preset, PresetKind, ProjectFile};
+use pulse::engine::project::{
+    build_preset, scan_macros_dir, PresetKind, ProjectFile, PulseCompMacro,
+};
 use pulse::nodes::{NodeData, NodeKind};
 use pulse::ui::canvas::{all_operator_catalog, PrismSnarlViewer};
 use pulse::ui::inspector::show_inspector;
@@ -100,6 +102,7 @@ struct PrismApp {
     addon_import_glsl: String,
     clipboard_node: Option<NodeData>,
     addons: AddonRegistry,
+    macros: Vec<(String, PulseCompMacro)>,
     status_msg: String,
     screenshot_path: Option<PathBuf>,
     screenshot_requested: bool,
@@ -147,6 +150,7 @@ impl PrismApp {
             addon_import_glsl: "vec3 col = 0.5 + 0.5 * cos(iTime + uv.xyx + vec3(0.0, 2.0, 4.0));\nreturn vec4<f32>(col, 1.0);".to_string(),
             clipboard_node: None,
             addons: AddonRegistry::new(),
+            macros: scan_macros_dir(std::path::Path::new("macros")),
             status_msg: "Ready · Tab: Quick Add · F1: Perform Mode · Ctrl+Z/Y/C/V".to_string(),
             screenshot_path,
             screenshot_requested: false,
@@ -643,6 +647,33 @@ impl eframe::App for PrismApp {
                                     }
                                 });
                         }
+                        egui::CollapsingHeader::new(
+                            egui::RichText::new("Macros (.pulse-comp.json)")
+                                .color(Color32::from_rgb(251, 191, 36))
+                                .strong(),
+                        )
+                        .default_open(false)
+                        .show(ui, |ui| {
+                            if ui.small_button("↻ Reload macros/").clicked() {
+                                self.macros = scan_macros_dir(std::path::Path::new("macros"));
+                            }
+                            for (m_name, macro_def) in self.macros.clone() {
+                                if ui.selectable_label(false, &m_name).clicked() {
+                                    self.push_undo();
+                                    let id = self.next_node_id;
+                                    self.next_node_id += 1;
+                                    let kind = macro_def.instantiate(&mut self.next_node_id);
+                                    let pos = egui::pos2(
+                                        (id as f32 * 40.0) % 400.0,
+                                        (id as f32 * 25.0) % 240.0,
+                                    );
+                                    let sid = with_active_snarl(&mut self.snarl, &self.nav_path, |snarl| {
+                                        snarl.insert_node(pos, NodeData::new(id, kind))
+                                    });
+                                    self.selected_node = Some(sid);
+                                }
+                            }
+                        });
                     });
                 });
         }
