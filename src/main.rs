@@ -36,6 +36,10 @@ struct Cli {
     /// Capture a screenshot of the running studio UI after a few frames and exit
     #[arg(long)]
     screenshot: Option<PathBuf>,
+
+    /// Capture an animated looping GIF of the running studio UI and exit
+    #[arg(long)]
+    capture_gif: Option<PathBuf>,
 }
 
 fn apply_pulse_theme(ctx: &egui::Context) {
@@ -107,6 +111,9 @@ struct PrismApp {
     screenshot_path: Option<PathBuf>,
     screenshot_requested: bool,
     screenshot_done: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    gif_path: Option<PathBuf>,
+    gif_frames: std::sync::Arc<std::sync::Mutex<Vec<image::Frame>>>,
+    gif_in_flight: std::sync::Arc<std::sync::atomic::AtomicBool>,
     frame_counter: u32,
 }
 
@@ -116,6 +123,7 @@ impl PrismApp {
         project: ProjectFile,
         standalone_player: bool,
         screenshot_path: Option<PathBuf>,
+        gif_path: Option<PathBuf>,
     ) -> Self {
         apply_pulse_theme(&cc.egui_ctx);
         let render_state = cc
@@ -155,6 +163,9 @@ impl PrismApp {
             screenshot_path,
             screenshot_requested: false,
             screenshot_done: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            gif_path,
+            gif_frames: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            gif_in_flight: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             frame_counter: 0,
         }
     }
@@ -233,6 +244,60 @@ impl eframe::App for PrismApp {
                         .collect();
                     let _ = image::save_buffer(&path, &raw, w, h, image::ColorType::Rgba8);
                     done.store(true, std::sync::atomic::Ordering::Release);
+                    ctx_c.request_repaint();
+                });
+            }
+        }
+
+        // Handle automated animated GIF capture & exit
+        if let Some(ref gpath) = self.gif_path {
+            const TARGET_FRAMES: usize = 20;
+            let captured_count = self.gif_frames.lock().map(|v| v.len()).unwrap_or(0);
+            if captured_count >= TARGET_FRAMES {
+                if let Some(parent) = gpath.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                if let Ok(file) = std::fs::File::create(gpath) {
+                    let mut encoder = image::codecs::gif::GifEncoder::new_with_speed(file, 10);
+                    let _ = encoder.set_repeat(image::codecs::gif::Repeat::Infinite);
+                    if let Ok(mut frames) = self.gif_frames.lock() {
+                        let _ = encoder.encode_frames(frames.drain(..));
+                    }
+                }
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            } else if self.frame_counter >= 8
+                && !self.gif_in_flight.load(std::sync::atomic::Ordering::Acquire)
+            {
+                self.gif_in_flight.store(true, std::sync::atomic::Ordering::Release);
+                let frames_arc = self.gif_frames.clone();
+                let flight = self.gif_in_flight.clone();
+                let ctx_c = ctx.clone();
+                ctx.request_screenshot(move |color_img| {
+                    let w = color_img.width() as u32;
+                    let h = color_img.height() as u32;
+                    let raw: Vec<u8> = color_img
+                        .pixels
+                        .iter()
+                        .flat_map(|c| c.to_array())
+                        .collect();
+                    if let Some(rgba) = image::RgbaImage::from_raw(w, h, raw) {
+                        let resized = image::imageops::resize(
+                            &rgba,
+                            800,
+                            476,
+                            image::imageops::FilterType::Triangle,
+                        );
+                        let frame = image::Frame::from_parts(
+                            resized,
+                            0,
+                            0,
+                            image::Delay::from_numer_denom_ms(50, 1),
+                        );
+                        if let Ok(mut guard) = frames_arc.lock() {
+                            guard.push(frame);
+                        }
+                    }
+                    flight.store(false, std::sync::atomic::Ordering::Release);
                     ctx_c.request_repaint();
                 });
             }
@@ -969,6 +1034,7 @@ fn main() -> eframe::Result<()> {
     };
 
     let screenshot_path = cli.screenshot.clone();
+    let gif_path = cli.capture_gif.clone();
     eframe::run_native(
         "Pulse",
         options,
@@ -978,6 +1044,7 @@ fn main() -> eframe::Result<()> {
                 project,
                 standalone,
                 screenshot_path,
+                gif_path,
             )))
         }),
     )
