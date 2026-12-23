@@ -125,6 +125,7 @@ pub enum PresetKind {
     ViralHandConstellation,
     ViralQuadSlitPortal,
     ViralFeatureIds,
+    ParticleOpticalFlow,
 }
 
 impl PresetKind {
@@ -143,6 +144,7 @@ impl PresetKind {
             PresetKind::ViralHandConstellation => "Viral 2: Hand Constellation Web",
             PresetKind::ViralQuadSlitPortal => "Viral 3: Quad-Warp Slit Portal",
             PresetKind::ViralFeatureIds => "Viral 4: Dense Feature ID Track",
+            PresetKind::ParticleOpticalFlow => "100K GPU Particles + Optical Flow",
         }
     }
 }
@@ -1223,6 +1225,84 @@ pub fn build_preset(preset: PresetKind) -> ProjectFile {
             );
             snarl.connect(OutPinId { node: part_s, output: 0 }, InPinId { node: ft_s, input: 0 });
             snarl.connect(OutPinId { node: ft_s, output: 0 }, InPinId { node: out_s, input: 0 });
+        }
+
+        PresetKind::ParticleOpticalFlow => {
+            let (mouse_s, mouse_id) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::MouseChop,
+                egui::pos2(-320.0, -180.0),
+            );
+            let _ = mouse_s;
+            let (noise_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Noise {
+                    scale: 5.0,
+                    speed: 0.9,
+                    octaves: 4,
+                    seed: 3.0,
+                    monochrome: true,
+                },
+                egui::pos2(-320.0, 20.0),
+            );
+            let (flow_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::OpticalFlow {
+                    gain: 10.0,
+                    smoothing: 0.02,
+                    threshold: 0.004,
+                },
+                egui::pos2(-20.0, 20.0),
+            );
+            let (psim_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::ParticleSim {
+                    count: 100_000,
+                    turbulence: 1.35,
+                    damping: 0.96,
+                    attractor_strength: 1.5,
+                    attractor_pos: [0.5, 0.5],
+                    energy: 0.6,
+                    point_size: 0.006,
+                },
+                egui::pos2(280.0, 20.0),
+            );
+            snarl[psim_s].bindings.insert(
+                "ax".into(),
+                ParamBinding {
+                    source_node_id: mouse_id,
+                    channel_index: 0,
+                    channel_name: "nx".into(),
+                    scale: 1.0,
+                    offset: 0.0,
+                },
+            );
+            snarl[psim_s].bindings.insert(
+                "ay".into(),
+                ParamBinding {
+                    source_node_id: mouse_id,
+                    channel_index: 1,
+                    channel_name: "ny".into(),
+                    scale: 1.0,
+                    offset: 0.0,
+                },
+            );
+            let (out_s, _) = alloc_node(
+                &mut snarl,
+                &mut next_id,
+                NodeKind::Out {
+                    fullscreen_monitor: false,
+                    share_spout_ndi: false,
+                },
+                egui::pos2(580.0, 20.0),
+            );
+            snarl.connect(OutPinId { node: noise_s, output: 0 }, InPinId { node: flow_s, input: 0 });
+            snarl.connect(OutPinId { node: flow_s, output: 0 }, InPinId { node: psim_s, input: 0 });
+            snarl.connect(OutPinId { node: psim_s, output: 0 }, InPinId { node: out_s, input: 0 });
         }
     }
 

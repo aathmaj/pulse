@@ -381,6 +381,20 @@ pub enum NodeKind {
         hand_a: [f32; 2],
         hand_b: [f32; 2],
     },
+    ParticleSim {
+        count: u32,
+        turbulence: f32,
+        damping: f32,
+        attractor_strength: f32,
+        attractor_pos: [f32; 2],
+        energy: f32,
+        point_size: f32,
+    },
+    OpticalFlow {
+        gain: f32,
+        smoothing: f32,
+        threshold: f32,
+    },
     AddonTop {
         op_id: String,
         label: String,
@@ -712,6 +726,8 @@ impl NodeKind {
             | NodeKind::SlitScan { .. }
             | NodeKind::ReactionFluid { .. }
             | NodeKind::Constellation { .. }
+            | NodeKind::ParticleSim { .. }
+            | NodeKind::OpticalFlow { .. }
             | NodeKind::AddonTop { .. }
             | NodeKind::Blur { .. }
             | NodeKind::Edge { .. }
@@ -802,6 +818,8 @@ impl NodeKind {
             NodeKind::SlitScan { .. } => "Slit-Scan TOP",
             NodeKind::ReactionFluid { .. } => "Chromatic Fluid TOP",
             NodeKind::Constellation { .. } => "Hand Constellation TOP",
+            NodeKind::ParticleSim { .. } => "Particle Sim (Compute) TOP",
+            NodeKind::OpticalFlow { .. } => "Optical Flow (Compute) TOP",
             NodeKind::AddonTop { .. } => "Addon TOP",
             NodeKind::Blur { .. } => "Blur TOP",
             NodeKind::Edge { .. } => "Edge TOP",
@@ -977,6 +995,8 @@ impl NodeKind {
             | NodeKind::FeatureTrack { .. }
             | NodeKind::SlitScan { .. }
             | NodeKind::Constellation { .. }
+            | NodeKind::ParticleSim { .. }
+            | NodeKind::OpticalFlow { .. }
             | NodeKind::CrtGlitch { .. }
             | NodeKind::AsciiHalftone { .. }
             | NodeKind::Blur { .. }
@@ -1107,6 +1127,8 @@ impl NodeKind {
             | NodeKind::SlitScan { .. }
             | NodeKind::ReactionFluid { .. }
             | NodeKind::Constellation { .. }
+            | NodeKind::ParticleSim { .. }
+            | NodeKind::OpticalFlow { .. }
             | NodeKind::AddonTop { .. }
             | NodeKind::Blur { .. }
             | NodeKind::Edge { .. }

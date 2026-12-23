@@ -533,6 +533,7 @@ impl eframe::App for PrismApp {
                         PresetKind::ViralHandConstellation,
                         PresetKind::ViralQuadSlitPortal,
                         PresetKind::ViralFeatureIds,
+                        PresetKind::ParticleOpticalFlow,
                     ] {
                         if ui.button(preset.name()).clicked() {
                             self.load_project(build_preset(preset));
@@ -940,6 +941,7 @@ fn main() -> eframe::Result<()> {
         Some("hands") => PresetKind::ViralHandConstellation,
         Some("portal") => PresetKind::ViralQuadSlitPortal,
         Some("features") => PresetKind::ViralFeatureIds,
+        Some("particles") => PresetKind::ParticleOpticalFlow,
         _ => PresetKind::FeedbackFluid,
     };
 

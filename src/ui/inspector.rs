@@ -349,6 +349,33 @@ pub fn show_inspector(ui: &mut Ui, node: &mut NodeData, engine: &GraphEngine) {
             bound_slider(ui, "Hand B X", "bx", &mut hand_b[0], 0.0..=1.0, bindings);
             bound_slider(ui, "Hand B Y", "by", &mut hand_b[1], 0.0..=1.0, bindings);
         }
+        NodeKind::ParticleSim {
+            count,
+            turbulence,
+            damping,
+            attractor_strength,
+            attractor_pos,
+            energy,
+            point_size,
+        } => {
+            ui.add(egui::Slider::new(count, 10_000..=1_000_000).logarithmic(true).text("Particles"));
+            bound_slider(ui, "Turbulence", "turbulence", turbulence, 0.0..=5.0, bindings);
+            bound_slider(ui, "Damping", "damping", damping, 0.85..=0.999, bindings);
+            bound_slider(ui, "Attractor", "attractor_strength", attractor_strength, -4.0..=4.0, bindings);
+            bound_slider(ui, "Attr X", "ax", &mut attractor_pos[0], 0.0..=1.0, bindings);
+            bound_slider(ui, "Attr Y", "ay", &mut attractor_pos[1], 0.0..=1.0, bindings);
+            bound_slider(ui, "Audio Energy", "energy", energy, 0.0..=3.0, bindings);
+            bound_slider(ui, "Point Size", "point_size", point_size, 0.002..=0.03, bindings);
+        }
+        NodeKind::OpticalFlow {
+            gain,
+            smoothing,
+            threshold,
+        } => {
+            bound_slider(ui, "Flow Gain", "gain", gain, 0.5..=30.0, bindings);
+            bound_slider(ui, "Smoothing", "smoothing", smoothing, 0.002..=0.2, bindings);
+            bound_slider(ui, "Threshold", "threshold", threshold, 0.0..=0.1, bindings);
+        }
         NodeKind::AddonTop {
             op_id,
             label: _,

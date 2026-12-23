@@ -53,6 +53,8 @@ pub fn all_operator_catalog() -> Vec<(&'static str, Vec<(&'static str, NodeKind)
                 ("Slit-Scan", NodeKind::SlitScan { speed: 2.0, slices: 36.0, stretch: 0.08, rgb_disp: 0.012 }),
                 ("Chromatic Fluid", NodeKind::ReactionFluid { swirl: 3.2, dispersion: 0.28, contrast: 2.2, speed: 1.2 }),
                 ("Hand Constellation", NodeKind::Constellation { bg_mix: 0.85, spread: 0.14, web_alpha: 0.85, hand_a: [0.58, 0.28], hand_b: [0.42, 0.72] }),
+                ("Particle Sim (100k-1M GPU)", NodeKind::ParticleSim { count: 100_000, turbulence: 1.2, damping: 0.96, attractor_strength: 1.4, attractor_pos: [0.5, 0.5], energy: 0.5, point_size: 0.008 }),
+                ("Optical Flow (Compute)", NodeKind::OpticalFlow { gain: 8.0, smoothing: 0.02, threshold: 0.005 }),
                 ("Blur", NodeKind::Blur { radius: 2.0, passes: 1 }),
                 ("Edge", NodeKind::Edge { strength: 1.5, threshold: 0.05 }),
                 ("Feedback", NodeKind::Feedback { decay: 0.92, reset: false }),

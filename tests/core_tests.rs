@@ -6,6 +6,10 @@ use pulse::nodes::dat::{evaluate_dat_node, DatRuntime};
 use pulse::nodes::mat::evaluate_mat_node;
 use pulse::nodes::sop::evaluate_sop_node;
 use pulse::nodes::sop::shaders::{SHADER_PBR_3D, SHADER_RAYMARCH};
+use pulse::nodes::top::compute_quad_homography_inv;
+use pulse::nodes::top::particles_flow::{
+    SHADER_OPTICAL_FLOW, SHADER_PARTICLE_COMPUTE, SHADER_PARTICLE_RENDER,
+};
 use pulse::nodes::top::shaders::*;
 use pulse::nodes::{LfoWaveform, MathOp, NodeKind};
 use std::collections::HashMap;
@@ -68,6 +72,41 @@ fn all_builtin_wgsl_shaders_validate_with_naga() {
         "PBR 3D shader failed naga validation: {:?}",
         validate_wgsl(SHADER_PBR_3D)
     );
+
+    for (name, src) in [
+        ("particle_compute", SHADER_PARTICLE_COMPUTE),
+        ("particle_render", SHADER_PARTICLE_RENDER),
+        ("optical_flow", SHADER_OPTICAL_FLOW),
+    ] {
+        assert!(
+            validate_wgsl(src).is_ok(),
+            "Shader {name} failed naga validation: {:?}",
+            validate_wgsl(src)
+        );
+    }
+}
+
+#[test]
+fn quad_homography_inverse_maps_corners_accurately() {
+    let tl = [0.30, 0.34];
+    let tr = [0.82, 0.24];
+    let br = [0.74, 0.68];
+    let bl = [0.34, 0.50];
+    let h_inv = compute_quad_homography_inv(tl, tr, br, bl);
+
+    for (pt, expected) in [
+        (tl, [0.0f32, 0.0]),
+        (tr, [1.0, 0.0]),
+        (br, [1.0, 1.0]),
+        (bl, [0.0, 1.0]),
+    ] {
+        let r = h_inv * glam::Vec3::new(pt[0], pt[1], 1.0);
+        let q = [r.x / r.z, r.y / r.z];
+        assert!(
+            (q[0] - expected[0]).abs() < 1e-4 && (q[1] - expected[1]).abs() < 1e-4,
+            "Expected {expected:?}, got {q:?}"
+        );
+    }
 }
 
 #[test]
@@ -93,6 +132,7 @@ fn presets_serialize_and_deserialize_clean_json() {
         PresetKind::ViralHandConstellation,
         PresetKind::ViralQuadSlitPortal,
         PresetKind::ViralFeatureIds,
+        PresetKind::ParticleOpticalFlow,
     ] {
         let proj = build_preset(preset);
         let json = serde_json::to_string_pretty(&proj).expect("serialize preset");

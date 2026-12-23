@@ -531,37 +531,20 @@ fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
 }
 "#;
 
-// Image 3: 4-Corner Perspective Quad Warp / Corner Pin composited over tex1
+// Image 3: 4-Corner Exact Projective Homography Quad Warp / Corner Pin composited over tex1
 pub const SHADER_QUAD_WARP: &str = r#"
-fn cross2(a: vec2<f32>, b: vec2<f32>) -> f32 {
-    return a.x * b.y - a.y * b.x;
-}
-
 @fragment
 fn fs_main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
     let bg = textureSample(tex1, samp, uv);
-    // Quad corners: p0.xy = TL, p0.zw = TR, p1.xy = BR, p1.zw = BL
-    let a = u.p0.xy;
-    let b = u.p0.zw;
-    let c = u.p1.xy;
-    let d = u.p1.zw;
-
-    // Iterative bilinear inverse (4 Newton steps) for exact quad UV
-    var q = vec2<f32>(0.5, 0.5);
-    for (var i = 0; i < 6; i = i + 1) {
-        let p = mix(mix(a, b, q.x), mix(d, c, q.x), q.y);
-        let dpdu = mix(b - a, c - d, q.y);
-        let dpdv = mix(d - a, c - b, q.x);
-        let det = cross2(dpdu, dpdv);
-        if (abs(det) < 1e-6) { break; }
-        let err = uv - p;
-        q = q + vec2<f32>(cross2(err, dpdv), cross2(dpdu, err)) / det;
-    }
-
-    if (q.x >= 0.0 && q.x <= 1.0 && q.y >= 0.0 && q.y <= 1.0) {
-        let fg = textureSample(tex0, samp, q);
-        let edge = smoothstep(0.0, 0.02, min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y)));
-        return vec4<f32>(mix(bg.rgb, fg.rgb, fg.a * edge), 1.0);
+    let h_inv = mat3x3<f32>(u.p0.xyz, u.p1.xyz, u.p2.xyz);
+    let res = h_inv * vec3<f32>(uv.x, uv.y, 1.0);
+    if (abs(res.z) > 1e-6) {
+        let q = res.xy / res.z;
+        if (q.x >= 0.0 && q.x <= 1.0 && q.y >= 0.0 && q.y <= 1.0) {
+            let fg = textureSample(tex0, samp, q);
+            let edge = smoothstep(0.0, 0.015, min(min(q.x, 1.0 - q.x), min(q.y, 1.0 - q.y)));
+            return vec4<f32>(mix(bg.rgb, fg.rgb, fg.a * edge), 1.0);
+        }
     }
     return bg;
 }

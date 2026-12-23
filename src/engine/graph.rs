@@ -5,6 +5,7 @@ use crate::nodes::chop::{evaluate_chop_node, ChopData, ChopRuntime};
 use crate::nodes::dat::{evaluate_dat_node, DatData, DatRuntime};
 use crate::nodes::mat::{evaluate_mat_node, MatData};
 use crate::nodes::sop::{evaluate_sop_node, MeshData, MeshRenderer, RaymarchRenderer, SopData};
+use crate::nodes::top::particles_flow::ParticleSimRenderer;
 use crate::nodes::top::{render_top_node, WebcamUploadCache};
 use crate::nodes::{base_comp_input_ports, base_comp_output_ports, NodeData, NodeKind, PinFamily};
 use egui_snarl::{NodeId as SnarlNodeId, Snarl};
@@ -47,6 +48,7 @@ pub struct GraphEngine {
     pub shaders: ShaderCache,
     pub raymarcher: RaymarchRenderer,
     pub mesh_renderer: MeshRenderer,
+    pub particle_sim: ParticleSimRenderer,
     pub chop_rt: ChopRuntime,
     pub dat_rt: DatRuntime,
     pub webcams: WebcamUploadCache,
@@ -74,11 +76,13 @@ impl GraphEngine {
         let pool = TransientTexturePool::new(device, queue);
         let raymarcher = RaymarchRenderer::new(device, pool.format);
         let mesh_renderer = MeshRenderer::new(device, pool.format);
+        let particle_sim = ParticleSimRenderer::new(device, pool.format);
         Self {
             pool,
             shaders: ShaderCache::new(),
             raymarcher,
             mesh_renderer,
+            particle_sim,
             chop_rt: ChopRuntime::new(),
             dat_rt: DatRuntime::new(),
             webcams: WebcamUploadCache::new(),
@@ -183,6 +187,7 @@ impl GraphEngine {
         );
 
         queue.submit(std::iter::once(encoder.finish()));
+        self.webcams.recorders.arm_pending_maps();
 
         self.sharing.active = any_sharing;
         if let Some(ref out_tex) = self.out_texture {
@@ -596,6 +601,47 @@ impl GraphEngine {
                         light.as_ref(),
                         amb,
                         exp,
+                    );
+                    self.top_outputs.insert(node.id, tex);
+                }
+
+                NodeKind::ParticleSim {
+                    count,
+                    turbulence,
+                    damping,
+                    attractor_strength,
+                    attractor_pos,
+                    energy,
+                    point_size,
+                } => {
+                    let flow = self.get_top_input(&incoming_map, node.id, 0);
+                    let turb = resolved_params.get("turbulence").copied().unwrap_or(*turbulence);
+                    let damp = resolved_params.get("damping").copied().unwrap_or(*damping);
+                    let astr = resolved_params
+                        .get("attractor_strength")
+                        .copied()
+                        .unwrap_or(*attractor_strength);
+                    let ax = resolved_params.get("ax").copied().unwrap_or(attractor_pos[0]);
+                    let ay = resolved_params.get("ay").copied().unwrap_or(attractor_pos[1]);
+                    let en = resolved_params.get("energy").copied().unwrap_or(*energy);
+                    let ps = resolved_params.get("point_size").copied().unwrap_or(*point_size);
+                    let tex = self.particle_sim.render(
+                        device,
+                        queue,
+                        encoder,
+                        &mut self.pool,
+                        node.id,
+                        node.resolution,
+                        time,
+                        dt,
+                        *count,
+                        turb,
+                        damp,
+                        astr,
+                        [ax, ay],
+                        en,
+                        ps,
+                        flow.as_ref(),
                     );
                     self.top_outputs.insert(node.id, tex);
                 }
